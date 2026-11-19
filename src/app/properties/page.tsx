@@ -15,6 +15,7 @@ import {
   Compass,
   ArrowUpDown,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Property, PropertyType, PropertyStatus } from "@/types";
@@ -29,7 +30,7 @@ import { PropertyDetailModal } from "@/components/properties/PropertyDetailModal
 export default function PropertiesPage() {
   const { properties, users } = useApp();
 
-  // View state: 'grid' or 'table' (on mobile always cards)
+  // View state: 'grid' or 'table'
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
 
   // Search & Filter State
@@ -48,7 +49,6 @@ export default function PropertiesPage() {
   // Filter properties
   const filteredProperties = useMemo(() => {
     return properties.filter((p) => {
-      // Search
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -59,17 +59,10 @@ export default function PropertiesPage() {
         (p.owner_name && p.owner_name.toLowerCase().includes(q));
 
       if (!matchesSearch) return false;
-
-      // Type filter
       if (typeFilter !== "All" && p.type !== typeFilter) return false;
-
-      // Status filter
       if (statusFilter !== "All" && p.status !== statusFilter) return false;
-
-      // User filter
       if (userFilter !== "All" && p.created_by !== userFilter) return false;
 
-      // Price filter
       if (priceFilter !== "All") {
         if (priceFilter === "under-1cr" && p.asking_price >= 10000000) return false;
         if (priceFilter === "1cr-3cr" && (p.asking_price < 10000000 || p.asking_price > 30000000)) return false;
@@ -86,35 +79,35 @@ export default function PropertiesPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <span>Property Inventory</span>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700">
-              {filteredProperties.length} of {properties.length}
+          <h2 className="text-2xl font-black text-[#0B0F19] tracking-tight flex items-center gap-2.5">
+            <span>Property Asset Portfolio</span>
+            <span className="text-xs font-black px-3 py-1 rounded-full bg-[#0B0F19] text-orange-400 border border-slate-800">
+              {filteredProperties.length} of {properties.length} Active
             </span>
           </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Manage land, houses, apartments, and commercial listings in Nepal
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Verified luxury land, residential houses, penthouses, and commercial assets
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {/* Unit Toggle */}
           <button
             onClick={() => setAreaUnit((prev) => (prev === "rapd" ? "sqft" : "rapd"))}
-            className="px-3 py-2 rounded-xl bg-orange-50 border border-orange-200 text-orange-700 font-bold text-xs hover:bg-orange-100 transition-colors"
+            className="px-3.5 py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-800 font-bold text-xs hover:border-orange-300 hover:text-orange-600 transition-all shadow-xs"
             title="Toggle between Nepali R-A-P-D and Sq. Ft."
           >
-            Unit: {areaUnit.toUpperCase()}
+            Unit: <span className="text-orange-600 font-black">{areaUnit.toUpperCase()}</span>
           </button>
 
           {/* View toggle (desktop only) */}
-          <div className="hidden sm:inline-flex rounded-xl p-1 bg-white border border-orange-100 text-gray-500">
+          <div className="hidden sm:inline-flex rounded-2xl p-1 bg-white border border-slate-200 text-slate-500 shadow-xs">
             <button
               onClick={() => setViewMode("grid")}
-              className={`p-1.5 rounded-lg transition-colors ${
+              className={`p-2 rounded-xl transition-all ${
                 viewMode === "grid"
-                  ? "bg-[#FFF7ED] text-orange-600 font-semibold"
-                  : "hover:text-gray-900"
+                  ? "bg-[#0B0F19] text-white shadow-xs"
+                  : "hover:text-slate-900"
               }`}
               title="Card View"
             >
@@ -122,10 +115,10 @@ export default function PropertiesPage() {
             </button>
             <button
               onClick={() => setViewMode("table")}
-              className={`p-1.5 rounded-lg transition-colors ${
+              className={`p-2 rounded-xl transition-all ${
                 viewMode === "table"
-                  ? "bg-[#FFF7ED] text-orange-600 font-semibold"
-                  : "hover:text-gray-900"
+                  ? "bg-[#0B0F19] text-white shadow-xs"
+                  : "hover:text-slate-900"
               }`}
               title="Table View"
             >
@@ -139,7 +132,7 @@ export default function PropertiesPage() {
               setEditingProperty(null);
               setIsAddModalOpen(true);
             }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs sm:text-sm shadow-md shadow-orange-500/20 active:scale-95 transition-all"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-orange-500 via-orange-600 to-amber-600 text-white font-extrabold text-xs sm:text-sm shadow-md shadow-orange-500/25 active:scale-95 transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>Add Property</span>
@@ -148,17 +141,17 @@ export default function PropertiesPage() {
       </div>
 
       {/* Search & Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-orange-100 p-4 shadow-xs space-y-3">
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-[0_4px_20px_-2px_rgba(15,23,42,0.04)] space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
           {/* Search Bar */}
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3.5 top-3 text-gray-400" />
+            <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by title, municipality, ward, kitta number, owner..."
+              placeholder="Search assets by title, municipality, ward, kitta number, owner..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-xs sm:text-sm outline-none transition-all"
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-xs sm:text-sm outline-none transition-all"
             />
           </div>
 
@@ -167,11 +160,11 @@ export default function PropertiesPage() {
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 outline-none focus:border-orange-500"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-orange-500"
             >
-              <option value="All">All Types</option>
-              <option value="Land">Land</option>
-              <option value="House">House</option>
+              <option value="All">All Property Types</option>
+              <option value="Land">Land (जग्गा)</option>
+              <option value="House">House (घर)</option>
               <option value="Apartment">Apartment</option>
               <option value="Commercial">Commercial</option>
             </select>
@@ -179,7 +172,7 @@ export default function PropertiesPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 outline-none focus:border-orange-500"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-orange-500"
             >
               <option value="All">All Statuses</option>
               <option value="Available">Available</option>
@@ -190,9 +183,9 @@ export default function PropertiesPage() {
             <select
               value={priceFilter}
               onChange={(e) => setPriceFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 outline-none focus:border-orange-500"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-orange-500"
             >
-              <option value="All">Any Price</option>
+              <option value="All">Any Asking Price</option>
               <option value="under-1cr">Under NPR 1 Cr</option>
               <option value="1cr-3cr">NPR 1 Cr – 3 Cr</option>
               <option value="3cr-6cr">NPR 3 Cr – 6 Cr</option>
@@ -202,7 +195,7 @@ export default function PropertiesPage() {
             <select
               value={userFilter}
               onChange={(e) => setUserFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 outline-none focus:border-orange-500 hidden md:block"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-orange-500 hidden md:block"
             >
               <option value="All">Added By: All</option>
               {users.map((u) => (
@@ -217,30 +210,18 @@ export default function PropertiesPage() {
 
       {/* Property Cards / Table Rendering */}
       {filteredProperties.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-orange-100 p-12 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mx-auto mb-3">
+        <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto mb-3">
             <Building2 className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-gray-900">No properties matched</h3>
-          <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
-            Try adjusting your search query or filters, or add a new property listing.
+          <h3 className="text-base font-bold text-slate-900">No properties matched</h3>
+          <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+            Try adjusting your search criteria or register a new property listing.
           </p>
-          <button
-            onClick={() => {
-              setSearchQuery("");
-              setTypeFilter("All");
-              setStatusFilter("All");
-              setPriceFilter("All");
-              setUserFilter("All");
-            }}
-            className="mt-4 px-4 py-2 rounded-xl bg-orange-50 text-orange-600 font-semibold text-xs hover:bg-orange-100"
-          >
-            Reset Filters
-          </button>
         </div>
       ) : viewMode === "grid" ? (
-        /* GRID VIEW (Auto-cards on mobile and desktop) */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        /* GRID VIEW (Luxury Editorial Cards) */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredProperties.map((prop) => {
             const thumbnail =
               prop.photos && prop.photos.length > 0
@@ -251,54 +232,62 @@ export default function PropertiesPage() {
               <div
                 key={prop.id}
                 onClick={() => setSelectedProperty(prop)}
-                className="bg-white rounded-3xl border border-orange-100 shadow-xs hover:border-orange-300 hover:shadow-md transition-all overflow-hidden flex flex-col justify-between cursor-pointer group"
+                className="bg-white rounded-3xl border border-slate-200/90 shadow-[0_4px_20px_-2px_rgba(15,23,42,0.05)] hover:border-orange-400 hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col justify-between cursor-pointer group"
               >
                 <div>
-                  {/* Image Cover & Badges */}
-                  <div className="relative aspect-video w-full bg-gray-100 overflow-hidden">
+                  {/* Image Cover with Dark Gradient Overlay */}
+                  <div className="relative aspect-video w-full bg-slate-900 overflow-hidden">
                     <img
                       src={thumbnail}
                       alt={prop.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 opacity-90"
                     />
 
-                    {/* Status badge */}
-                    <div className="absolute top-3 left-3">
+                    {/* Top Status & Type Badges */}
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5">
                       <span
-                        className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider shadow-sm ${
+                        className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md backdrop-blur-xs ${
                           prop.status === "Available"
                             ? "bg-emerald-500 text-white"
                             : prop.status === "In Progress"
                             ? "bg-orange-500 text-white"
-                            : "bg-blue-600 text-white"
+                            : "bg-[#0B0F19] text-white border border-slate-700"
                         }`}
                       >
                         {prop.status}
                       </span>
                     </div>
 
-                    {/* Type badge */}
                     <div className="absolute top-3 right-3">
-                      <span className="px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-xs text-white text-[11px] font-bold">
+                      <span className="px-2.5 py-1 rounded-xl bg-[#0B0F19]/80 backdrop-blur-md text-white border border-white/10 text-[10px] font-extrabold uppercase tracking-wider">
                         {prop.type}
                       </span>
                     </div>
 
-                    {/* Price banner */}
-                    <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 pt-6 text-white">
-                      <div className="text-xl font-black">
-                        {formatNPR(prop.asking_price)}
+                    {/* Bottom Price Banner in Luxury Obsidian Pill */}
+                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
+                      <div className="px-3.5 py-1.5 rounded-xl bg-[#0B0F19]/90 backdrop-blur-md border border-slate-700/80 text-white shadow-lg">
+                        <span className="text-[11px] text-slate-400 font-bold mr-1">ASKING</span>
+                        <span className="text-base font-black text-orange-400">
+                          {formatNPR(prop.asking_price)}
+                        </span>
                       </div>
+
+                      {prop.google_maps_link && (
+                        <div className="w-8 h-8 rounded-xl bg-white/20 backdrop-blur-md text-white flex items-center justify-center">
+                          <MapPin className="w-4 h-4 text-orange-400" />
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   {/* Body Details */}
-                  <div className="p-4 space-y-2.5">
-                    <h3 className="font-bold text-gray-900 text-base line-clamp-1 group-hover:text-orange-600 transition-colors">
+                  <div className="p-5 space-y-3">
+                    <h3 className="font-extrabold text-slate-900 text-base line-clamp-1 group-hover:text-orange-600 transition-colors">
                       {prop.title}
                     </h3>
 
-                    <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
                       <MapPin className="w-3.5 h-3.5 text-orange-500 shrink-0" />
                       <span className="truncate">
                         {prop.municipality}, Ward {prop.ward} • Kitta {prop.kitta_number}
@@ -306,10 +295,12 @@ export default function PropertiesPage() {
                     </div>
 
                     {/* Dimensions & Facing */}
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-orange-50">
-                      <div className="font-bold text-gray-800">
-                        Area:{" "}
-                        <span className="text-orange-600 font-extrabold">
+                    <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+                      <div>
+                        <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider">
+                          Area ({areaUnit.toUpperCase()})
+                        </span>
+                        <span className="text-slate-900 font-black text-sm">
                           {formatAreaDisplay(
                             areaUnit,
                             prop.area_ropani,
@@ -320,21 +311,28 @@ export default function PropertiesPage() {
                           )}
                         </span>
                       </div>
-                      <span className="text-gray-500">{prop.facing} Facing</span>
+                      <div className="text-right">
+                        <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider">
+                          Facing
+                        </span>
+                        <span className="text-slate-800 font-bold text-xs">
+                          {prop.facing}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Owner & Lalpurja Status */}
-                    <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
-                      <span>Owner: {prop.owner_name || "Direct"}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-bold text-gray-700">
+                    <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
+                      <span>Owner: <strong className="text-slate-800">{prop.owner_name || "Direct"}</strong></span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-black text-slate-700">
                         {prop.lalpurja_status}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Card Footer: Audit Trail */}
-                <div className="px-4 py-2.5 bg-[#FFF7ED]/40 border-t border-orange-100 text-[11px] text-gray-500 flex items-center justify-between">
+                {/* Card Footer */}
+                <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
                   <span>Added by {prop.created_by_name?.split(" ")[0] || "Team"}</span>
                   <span>{formatDate(prop.updated_at || prop.created_at)}</span>
                 </div>
@@ -343,42 +341,41 @@ export default function PropertiesPage() {
           })}
         </div>
       ) : (
-        /* TABLE VIEW (Auto falls back to cards on mobile via hidden md:block) */
-        <div className="bg-white rounded-3xl border border-orange-100 shadow-xs overflow-hidden">
-          {/* Desktop Table */}
+        /* TABLE VIEW (Desktop Table + Mobile Cards fallback) */
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-[0_4px_20px_-2px_rgba(15,23,42,0.04)] overflow-hidden">
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FFF7ED]/70 border-b border-orange-100 text-gray-600 uppercase text-[11px] font-bold">
+              <thead className="bg-[#0B0F19] text-white uppercase text-[10px] font-black tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">Property</th>
-                  <th className="py-3 px-3">Type</th>
-                  <th className="py-3 px-3">Location & Kitta</th>
-                  <th className="py-3 px-3">Area ({areaUnit.toUpperCase()})</th>
-                  <th className="py-3 px-3">Asking Price</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3">Lalpurja</th>
-                  <th className="py-3 px-4 text-right">Added By</th>
+                  <th className="py-3.5 px-4">Property Asset</th>
+                  <th className="py-3.5 px-3">Type</th>
+                  <th className="py-3.5 px-3">Location & Kitta</th>
+                  <th className="py-3.5 px-3">Area ({areaUnit.toUpperCase()})</th>
+                  <th className="py-3.5 px-3">Asking Price</th>
+                  <th className="py-3.5 px-3">Status</th>
+                  <th className="py-3.5 px-3">Lalpurja</th>
+                  <th className="py-3.5 px-4 text-right">Added By</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-orange-50">
+              <tbody className="divide-y divide-slate-100">
                 {filteredProperties.map((prop) => (
                   <tr
                     key={prop.id}
                     onClick={() => setSelectedProperty(prop)}
-                    className="hover:bg-[#FFF7ED]/40 cursor-pointer transition-colors"
+                    className="hover:bg-orange-50/30 cursor-pointer transition-colors"
                   >
-                    <td className="py-3.5 px-4 font-bold text-gray-900 max-w-xs truncate">
+                    <td className="py-4 px-4 font-bold text-slate-900 max-w-xs truncate">
                       {prop.title}
                     </td>
-                    <td className="py-3.5 px-3">
-                      <span className="px-2 py-0.5 rounded bg-gray-100 font-semibold text-gray-700">
+                    <td className="py-4 px-3">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-800 text-[11px]">
                         {prop.type}
                       </span>
                     </td>
-                    <td className="py-3.5 px-3 text-gray-600 truncate">
+                    <td className="py-4 px-3 text-slate-600 truncate">
                       {prop.municipality} - W{prop.ward} (Kitta {prop.kitta_number})
                     </td>
-                    <td className="py-3.5 px-3 font-semibold text-orange-600">
+                    <td className="py-4 px-3 font-bold text-orange-600">
                       {formatAreaDisplay(
                         areaUnit,
                         prop.area_ropani,
@@ -388,27 +385,27 @@ export default function PropertiesPage() {
                         prop.area_sqft
                       )}
                     </td>
-                    <td className="py-3.5 px-3 font-black text-gray-900">
+                    <td className="py-4 px-3 font-black text-slate-900 text-sm">
                       {formatNPR(prop.asking_price)}
                     </td>
-                    <td className="py-3.5 px-3">
+                    <td className="py-4 px-3">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
                           prop.status === "Available"
                             ? "bg-emerald-100 text-emerald-800"
                             : prop.status === "In Progress"
                             ? "bg-orange-100 text-orange-800"
-                            : "bg-blue-100 text-blue-800"
+                            : "bg-[#0B0F19] text-white"
                         }`}
                       >
                         {prop.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-3 text-gray-500 font-medium">
+                    <td className="py-4 px-3 text-slate-500 font-semibold">
                       {prop.lalpurja_status}
                     </td>
-                    <td className="py-3.5 px-4 text-right text-gray-500">
-                      <span className="block font-semibold text-gray-700">
+                    <td className="py-4 px-4 text-right text-slate-500">
+                      <span className="block font-bold text-slate-800">
                         {prop.created_by_name?.split(" ")[0]}
                       </span>
                       <span className="text-[10px]">{formatDate(prop.created_at)}</span>
@@ -419,40 +416,40 @@ export default function PropertiesPage() {
             </table>
           </div>
 
-          {/* Mobile Card fallback */}
-          <div className="md:hidden divide-y divide-orange-100">
+          {/* Mobile Fallback */}
+          <div className="md:hidden divide-y divide-slate-100">
             {filteredProperties.map((prop) => (
               <div
                 key={prop.id}
                 onClick={() => setSelectedProperty(prop)}
-                className="p-4 space-y-2 hover:bg-orange-50/50 cursor-pointer"
+                className="p-4 space-y-2 hover:bg-orange-50/30 cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <h4 className="font-bold text-gray-900 text-sm line-clamp-1">
+                  <h4 className="font-bold text-slate-900 text-sm line-clamp-1">
                     {prop.title}
                   </h4>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
                       prop.status === "Available"
                         ? "bg-emerald-100 text-emerald-800"
                         : prop.status === "In Progress"
                         ? "bg-orange-100 text-orange-800"
-                        : "bg-blue-100 text-blue-800"
+                        : "bg-[#0B0F19] text-white"
                     }`}
                   >
                     {prop.status}
                   </span>
                 </div>
 
-                <div className="text-xs text-gray-500 truncate">
+                <div className="text-xs text-slate-500 truncate">
                   {prop.municipality}, Ward {prop.ward} • Kitta {prop.kitta_number}
                 </div>
 
                 <div className="flex items-center justify-between text-xs pt-1">
-                  <span className="font-extrabold text-orange-600">
+                  <span className="font-black text-orange-600">
                     {formatNPR(prop.asking_price)}
                   </span>
-                  <span className="font-medium text-gray-700">
+                  <span className="font-medium text-slate-700">
                     {formatAreaDisplay(
                       areaUnit,
                       prop.area_ropani,
@@ -469,7 +466,7 @@ export default function PropertiesPage() {
         </div>
       )}
 
-      {/* Add / Edit Modal */}
+      {/* Modals */}
       <PropertyModal
         isOpen={isAddModalOpen}
         onClose={() => {
@@ -479,7 +476,6 @@ export default function PropertiesPage() {
         propertyToEdit={editingProperty}
       />
 
-      {/* Detail / Full View Modal */}
       <PropertyDetailModal
         property={selectedProperty}
         onClose={() => setSelectedProperty(null)}

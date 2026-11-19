@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AppProvider, useApp } from "@/context/AppContext";
+import { AppProvider } from "@/context/AppContext";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { BottomNav } from "./BottomNav";
@@ -15,19 +15,15 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
     pathname === "/forgot-password";
 
   if (isAuthPage) {
-    return (
-      <main className="min-h-screen bg-[#FFF7ED]/30 flex flex-col justify-center">
-        {children}
-      </main>
-    );
+    return <main className="min-h-screen bg-[#0B0F19]">{children}</main>;
   }
 
   return (
-    <div className="min-h-screen flex bg-neutral-50/50">
-      {/* Desktop Sidebar */}
+    <div className="min-h-screen flex bg-[#F8FAFC]">
+      {/* Desktop Luxury Obsidian Sidebar */}
       <Sidebar />
 
-      {/* Main Container */}
+      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-10">
