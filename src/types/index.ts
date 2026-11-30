@@ -5,11 +5,13 @@ export interface UserProfile {
   email: string;
   name: string;
   role: UserRole;
+  password?: string;
+  avatar_url?: string;
   created_at: string;
   updated_at?: string;
 }
 
-export type PropertyType = 'Land' | 'House' | 'Apartment' | 'Commercial';
+export type PropertyType = 'Land' | 'House' | 'Residential' | 'Apartment' | 'Commercial';
 export type PropertyStatus = 'Available' | 'In Progress' | 'Sold';
 export type LalpurjaStatus = 'Available' | 'In Bank' | 'With Owner' | 'Under Transfer' | 'Other';
 export type FacingDirection =
@@ -22,10 +24,14 @@ export type FacingDirection =
   | 'South-East'
   | 'South-West';
 
+export type ListingPurpose = 'Sale' | 'Lease';
+
 export interface Property {
   id: string;
+  code?: string; // Unique property code like NPL001, NPL002
   title: string;
   type: PropertyType;
+  purpose: ListingPurpose;
   municipality: string;
   ward: string;
   kitta_number: string;
@@ -38,8 +44,10 @@ export interface Property {
   road_width: string;
   facing: FacingDirection;
   asking_price: number;
-  owner_id: string;
+  owner_id?: string;
   owner_name?: string;
+  owner_phone?: string;
+  owner_alternate_phone?: string;
   lalpurja_status: LalpurjaStatus;
   notes?: string;
   status: PropertyStatus;
@@ -62,6 +70,9 @@ export interface Client {
   id: string;
   name: string;
   phone: string;
+  secondary_phone?: string;
+  whatsapp_number?: string;
+  alternate_contact_name?: string;
   email: string;
   type: ClientType;
   budget?: number; // for buyers
@@ -118,6 +129,7 @@ export interface Deal {
   closing_member_id: string;
   closing_member_name?: string;
   checklist: DealChecklist;
+  document_photos?: string[];
   notes?: string;
   created_by: string;
   created_by_name?: string;
@@ -127,19 +139,45 @@ export interface Deal {
   updated_at: string;
 }
 
+export type FinanceAccount = 'company' | 'personal';
+export type TransactionType = 'income' | 'expense';
+
 export type ExpenseCategory =
   | 'ads'
   | 'photography'
   | 'fuel'
   | 'brokerage payout'
+  | 'office rent'
+  | 'staff & payouts'
+  | 'legal & documentation'
+  | 'software & tech'
+  | 'personal living'
+  | 'personal food'
+  | 'personal vehicle'
+  | 'personal family'
+  | 'personal health'
+  | 'personal investment'
+  | 'deal commission'
+  | 'consultancy'
+  | 'valuation & docs'
+  | 'listing fee'
+  | 'marketing retainer'
+  | 'founder salary'
+  | 'investment return'
   | 'other';
 
 export interface Expense {
   id: string;
-  category: ExpenseCategory;
+  category: ExpenseCategory | string;
   amount: number;
   date: string;
   note: string;
+  type?: TransactionType; // 'income' | 'expense' (defaults to 'expense')
+  account?: FinanceAccount; // 'company' | 'personal' (defaults to 'company')
+  payment_method?: 'Bank Transfer' | 'eSewa' | 'Khalti' | 'Cash' | 'Cheque' | 'Other';
+  deal_id?: string;
+  deal_title?: string;
+  is_automated?: boolean;
   created_by: string;
   created_by_name?: string;
   updated_by: string;
@@ -149,7 +187,49 @@ export interface Expense {
 }
 
 export type ActivityAction = 'create' | 'edit' | 'delete' | 'status_change';
-export type RecordType = 'property' | 'client' | 'deal' | 'expense' | 'user' | 'settings';
+export type RecordType = 'property' | 'client' | 'deal' | 'expense' | 'user' | 'settings' | 'schedule';
+
+export type ScheduleCategory =
+  | 'Site Visit'
+  | 'Client Meeting'
+  | 'Malpot Pass'
+  | 'Listing Shoot'
+  | 'Token & Agreement'
+  | 'Weekly Goal';
+
+export type DayOfWeek =
+  | 'Sunday'
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday';
+
+export interface WeeklyScheduleItem {
+  id: string;
+  title: string;
+  day: DayOfWeek;
+  date?: string; // YYYY-MM-DD
+  time?: string; // e.g. "11:00 AM"
+  category: ScheduleCategory;
+  assigned_to?: string;
+  assigned_to_name?: string;
+  property_id?: string;
+  property_code?: string;
+  property_title?: string;
+  client_id?: string;
+  client_name?: string;
+  location?: string;
+  notes?: string;
+  completed: boolean;
+  priority: 'low' | 'medium' | 'high';
+  week_cycle_id: string; // The Saturday cycle key starting on Saturday 00:00:00
+  created_by: string;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+}
 
 export interface ActivityLog {
   id: string;

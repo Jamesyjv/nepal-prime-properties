@@ -1,17 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import {
   X,
   Building2,
   MapPin,
   Upload,
-  Link as LinkIcon,
-  Video,
-  Image as ImageIcon,
-  DollarSign,
-  Compass,
-  FileCheck,
   Calculator,
   Trash2,
 } from "lucide-react";
@@ -21,7 +15,7 @@ import {
   PropertyStatus,
   LalpurjaStatus,
   FacingDirection,
-  Client,
+  ListingPurpose,
 } from "@/types";
 import {
   rapdToSqft,
@@ -41,97 +35,64 @@ export function PropertyModal({
   onClose,
   propertyToEdit,
 }: PropertyModalProps) {
-  const { clients, addProperty, updateProperty, currentUser } = useApp();
+  const { clients, addProperty, updateProperty, properties } = useApp();
 
   const isEditing = Boolean(propertyToEdit);
 
-  // Form State
-  const [title, setTitle] = useState("");
-  const [type, setType] = useState<PropertyType>("Land");
-  const [municipality, setMunicipality] = useState("");
-  const [ward, setWard] = useState("");
-  const [kittaNumber, setKittaNumber] = useState("");
+  // Auto-calculated next code preview (NPL001+)
+  const nextGeneratedCode = useMemo(() => {
+    if (propertyToEdit?.code) return propertyToEdit.code;
+    let maxNum = 0;
+    properties.forEach((p) => {
+      if (p.code) {
+        const match = p.code.match(/NPL(\d+)/i);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      }
+    });
+    return `NPL${String(maxNum + 1).padStart(3, "0")}`;
+  }, [properties, propertyToEdit]);
+
+  // Form State - initialized from props; parent uses key={} to remount on target change
+  const [code, setCode] = useState(() => propertyToEdit?.code ?? "");
+  const [title, setTitle] = useState(() => propertyToEdit?.title ?? "");
+  const [type, setType] = useState<PropertyType>(() => propertyToEdit?.type ?? "Land");
+  const [municipality, setMunicipality] = useState(() => propertyToEdit?.municipality ?? "Kathmandu Metropolitan City");
+  const [ward, setWard] = useState(() => propertyToEdit?.ward ?? "1");
+  const [kittaNumber, setKittaNumber] = useState(() => propertyToEdit?.kitta_number ?? "");
 
   // Area state
-  const [areaUnit, setAreaUnit] = useState<"rapd" | "sqft">("rapd");
-  const [ropani, setRopani] = useState<number>(0);
-  const [aana, setAana] = useState<number>(0);
-  const [paisa, setPaisa] = useState<number>(0);
-  const [daam, setDaam] = useState<number>(0);
-  const [sqft, setSqft] = useState<number>(0);
+  const [areaUnit, setAreaUnit] = useState<"rapd" | "sqft">(() => propertyToEdit?.area_unit ?? "rapd");
+  const [ropani, setRopani] = useState<number>(() => propertyToEdit?.area_ropani ?? 0);
+  const [aana, setAana] = useState<number>(() => propertyToEdit?.area_aana ?? (propertyToEdit ? 0 : 4));
+  const [paisa, setPaisa] = useState<number>(() => propertyToEdit?.area_paisa ?? 0);
+  const [daam, setDaam] = useState<number>(() => propertyToEdit?.area_daam ?? 0);
+  const [sqft, setSqft] = useState<number>(() => propertyToEdit?.area_sqft ?? (propertyToEdit ? 0 : rapdToSqft(0, 4, 0, 0)));
 
   // Details
-  const [roadWidth, setRoadWidth] = useState("");
-  const [facing, setFacing] = useState<FacingDirection>("East");
-  const [askingPrice, setAskingPrice] = useState<number>(0);
-  const [ownerId, setOwnerId] = useState("");
-  const [lalpurjaStatus, setLalpurjaStatus] = useState<LalpurjaStatus>("Available");
-  const [notes, setNotes] = useState("");
-  const [status, setStatus] = useState<PropertyStatus>("Available");
+  const [purpose, setPurpose] = useState<ListingPurpose>(() => propertyToEdit?.purpose ?? "Sale");
+  const [roadWidth, setRoadWidth] = useState(() => propertyToEdit?.road_width ?? "16 ft pitched");
+  const [facing, setFacing] = useState<FacingDirection>(() => propertyToEdit?.facing ?? "East");
+  const [askingPrice, setAskingPrice] = useState<number>(() => propertyToEdit?.asking_price ?? (propertyToEdit ? 0 : 15000000));
+  const [ownerId, setOwnerId] = useState(() => propertyToEdit?.owner_id ?? clients.find((c) => c.type === "Owner")?.id ?? "");
+  const [ownerName, setOwnerName] = useState(() => propertyToEdit?.owner_name ?? "");
+  const [ownerPhone, setOwnerPhone] = useState(() => propertyToEdit?.owner_phone ?? "");
+  const [ownerAlternatePhone, setOwnerAlternatePhone] = useState(() => propertyToEdit?.owner_alternate_phone ?? "");
+  const [lalpurjaStatus, setLalpurjaStatus] = useState<LalpurjaStatus>(() => propertyToEdit?.lalpurja_status ?? "Available");
+  const [notes, setNotes] = useState(() => propertyToEdit?.notes ?? "");
+  const [status, setStatus] = useState<PropertyStatus>(() => propertyToEdit?.status ?? "Available");
 
   // Media & Links
-  const [googleMapsLink, setGoogleMapsLink] = useState("");
-  const [photoLinks, setPhotoLinks] = useState("");
-  const [videoLink, setVideoLink] = useState("");
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [googleMapsLink, setGoogleMapsLink] = useState(() => propertyToEdit?.google_maps_link ?? "");
+  const [photoLinks, setPhotoLinks] = useState(() => propertyToEdit?.photo_links ?? "");
+  const [videoLink, setVideoLink] = useState(() => propertyToEdit?.video_link ?? "");
+  const [photos, setPhotos] = useState<string[]>(() => propertyToEdit?.photos ?? ["https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=800&auto=format&fit=crop&q=80"]);
   const [newPhotoUrl, setNewPhotoUrl] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Load existing data when editing
-  useEffect(() => {
-    if (propertyToEdit) {
-      setTitle(propertyToEdit.title);
-      setType(propertyToEdit.type);
-      setMunicipality(propertyToEdit.municipality);
-      setWard(propertyToEdit.ward);
-      setKittaNumber(propertyToEdit.kitta_number);
-      setAreaUnit(propertyToEdit.area_unit);
-      setRopani(propertyToEdit.area_ropani || 0);
-      setAana(propertyToEdit.area_aana || 0);
-      setPaisa(propertyToEdit.area_paisa || 0);
-      setDaam(propertyToEdit.area_daam || 0);
-      setSqft(propertyToEdit.area_sqft || 0);
-      setRoadWidth(propertyToEdit.road_width);
-      setFacing(propertyToEdit.facing);
-      setAskingPrice(propertyToEdit.asking_price);
-      setOwnerId(propertyToEdit.owner_id || "");
-      setLalpurjaStatus(propertyToEdit.lalpurja_status);
-      setNotes(propertyToEdit.notes || "");
-      setStatus(propertyToEdit.status);
-      setGoogleMapsLink(propertyToEdit.google_maps_link || "");
-      setPhotoLinks(propertyToEdit.photo_links || "");
-      setVideoLink(propertyToEdit.video_link || "");
-      setPhotos(propertyToEdit.photos || []);
-    } else {
-      // Reset defaults
-      setTitle("");
-      setType("Land");
-      setMunicipality("Kathmandu Metropolitan City");
-      setWard("1");
-      setKittaNumber("");
-      setAreaUnit("rapd");
-      setRopani(0);
-      setAana(4);
-      setPaisa(0);
-      setDaam(0);
-      setSqft(rapdToSqft(0, 4, 0, 0));
-      setRoadWidth("16 ft pitched");
-      setFacing("East");
-      setAskingPrice(15000000);
-      setOwnerId(clients.find((c) => c.type === "Owner")?.id || "");
-      setLalpurjaStatus("Available");
-      setNotes("");
-      setStatus("Available");
-      setGoogleMapsLink("");
-      setPhotoLinks("");
-      setVideoLink("");
-      setPhotos([
-        "https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=800&auto=format&fit=crop&q=80",
-      ]);
-    }
-  }, [propertyToEdit, isOpen, clients]);
 
   // Sync RAPD and SqFt
   const handleRapdChange = (r: number, a: number, p: number, d: number) => {
@@ -174,6 +135,16 @@ export function PropertyModal({
     });
   };
 
+  const handleOwnerSelect = (selectedId: string) => {
+    setOwnerId(selectedId);
+    const found = clients.find((c) => c.id === selectedId);
+    if (found) {
+      setOwnerName(found.name);
+      setOwnerPhone(found.phone);
+      if (found.secondary_phone) setOwnerAlternatePhone(found.secondary_phone);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -195,10 +166,14 @@ export function PropertyModal({
 
     try {
       const selectedOwner = clients.find((c) => c.id === ownerId);
+      const resolvedOwnerName = ownerName.trim() || selectedOwner?.name || "Direct Owner";
+      const resolvedOwnerPhone = ownerPhone.trim() || selectedOwner?.phone || "";
 
       const payload = {
+        code: code.trim() ? code.trim().toUpperCase() : undefined,
         title: title.trim(),
         type,
+        purpose,
         municipality: municipality.trim(),
         ward: ward.trim() || "1",
         kitta_number: kittaNumber.trim() || "N/A",
@@ -211,8 +186,10 @@ export function PropertyModal({
         road_width: roadWidth.trim() || "Standard road",
         facing,
         asking_price: Number(askingPrice),
-        owner_id: ownerId,
-        owner_name: selectedOwner?.name || "Direct Owner",
+        owner_id: ownerId || undefined,
+        owner_name: resolvedOwnerName,
+        owner_phone: resolvedOwnerPhone || undefined,
+        owner_alternate_phone: ownerAlternatePhone.trim() || selectedOwner?.secondary_phone || undefined,
         lalpurja_status: lalpurjaStatus,
         notes: notes.trim(),
         status,
@@ -229,8 +206,8 @@ export function PropertyModal({
       }
 
       onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to save property");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save property");
     } finally {
       setIsSubmitting(false);
     }
@@ -276,11 +253,57 @@ export function PropertyModal({
 
           {/* Basic Info */}
           <div className="space-y-4">
-            <h3 className="text-xs font-bold text-orange-600 uppercase tracking-wider flex items-center gap-1.5">
+            <h3 className="text-xs font-bold text-orange-600 uppercase tracking-wider flex items-center justify-between">
               <span>1. Basic Property Details</span>
+              <span className="text-[10px] text-gray-500 font-semibold">Select Sale or Lease</span>
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Purpose Toggle: For Sale vs For Lease */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                Listing Purpose / Category (प्रयोजन) *
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPurpose("Sale")}
+                  className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl border-2 text-xs sm:text-sm font-extrabold transition-all ${
+                    purpose === "Sale"
+                      ? "bg-orange-500 text-white border-orange-600 shadow-md shadow-orange-500/20"
+                      : "bg-white text-gray-700 border-gray-200 hover:bg-orange-50/50"
+                  }`}
+                >
+                  <span>🏷️ For Sale (बिक्रीमा)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPurpose("Lease")}
+                  className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl border-2 text-xs sm:text-sm font-extrabold transition-all ${
+                    purpose === "Lease"
+                      ? "bg-purple-600 text-white border-purple-700 shadow-md shadow-purple-600/20"
+                      : "bg-white text-gray-700 border-gray-200 hover:bg-purple-50/50"
+                  }`}
+                >
+                  <span>📜 For Lease (लीजमा)</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Property Code (कोड)
+                </label>
+                <input
+                  type="text"
+                  placeholder={nextGeneratedCode}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-orange-200 bg-orange-50/50 font-black tracking-wider text-orange-800 text-sm outline-none focus:border-orange-500 transition-all uppercase"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">Auto: {nextGeneratedCode}</p>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Property Title *
@@ -304,10 +327,11 @@ export function PropertyModal({
                   onChange={(e) => setType(e.target.value as PropertyType)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-sm outline-none bg-white transition-all font-medium"
                 >
-                  <option value="Land">Land (जग्गा)</option>
-                  <option value="House">House (घर)</option>
-                  <option value="Apartment">Apartment</option>
-                  <option value="Commercial">Commercial</option>
+                  <option value="House">🏡 House (घर)</option>
+                  <option value="Land">🌿 Land (जग्गा)</option>
+                  <option value="Residential">🏘️ Residential (आवासीय)</option>
+                  <option value="Commercial">🏢 Commercial (व्यापारिक)</option>
+                  <option value="Apartment">🏢 Apartment (अपार्टमेन्ट)</option>
                 </select>
               </div>
             </div>
@@ -506,7 +530,9 @@ export function PropertyModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Asking Price (NPR) *
+                  {purpose === "Lease"
+                    ? "Lease Rate (NPR / लीज रकम) *"
+                    : "Asking Sale Price (NPR) *"}
                 </label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-2.5 text-xs font-bold text-gray-400">
@@ -515,9 +541,9 @@ export function PropertyModal({
                   <input
                     type="number"
                     required
-                    min="10000"
-                    step="10000"
-                    placeholder="e.g. 15000000"
+                    min={10000}
+                    step={10000}
+                    placeholder={purpose === "Lease" ? "e.g. 1500000" : "e.g. 15000000"}
                     value={askingPrice || ""}
                     onChange={(e) => setAskingPrice(Number(e.target.value))}
                     className="w-full pl-14 pr-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-sm font-bold outline-none transition-all"
@@ -525,7 +551,7 @@ export function PropertyModal({
                 </div>
                 {askingPrice > 0 && (
                   <p className="text-[11px] text-orange-600 font-semibold mt-1">
-                    Formatted: {formatNPR(askingPrice)}
+                    Formatted: {formatNPR(askingPrice)} {purpose === "Lease" ? "/ lease term" : ""}
                   </p>
                 )}
               </div>
@@ -598,25 +624,75 @@ export function PropertyModal({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">
-                Owner (Linked Client)
-              </label>
-              <select
-                value={ownerId}
-                onChange={(e) => setOwnerId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-sm outline-none bg-white transition-all font-medium"
-              >
-                <option value="">Select registered owner...</option>
-                {ownerClients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.name} — {client.phone}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-gray-500 mt-1">
-                Owners are registered in Clients tab under "Owner" type.
-              </p>
+            {/* Owner Details & Custom Contact Numbers */}
+            <div className="p-4 rounded-2xl bg-[#FFF7ED] border border-orange-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-black text-gray-900 uppercase tracking-wider">
+                  Owner Details & Contacts (घर/जग्गा धनी सम्पर्क)
+                </label>
+                <span className="text-[10px] text-orange-700 font-bold">
+                  Registered or Custom
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Link Registered Owner Client (Optional)
+                </label>
+                <select
+                  value={ownerId}
+                  onChange={(e) => handleOwnerSelect(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-orange-500 font-medium"
+                >
+                  <option value="">Or enter custom owner details below...</option>
+                  {ownerClients.map((client) => (
+                    <option key={client.id} value={client.id}>
+                      {client.name} — {client.phone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Owner Full Name (नाम) *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Ramesh Adhikari"
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-orange-500 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Primary Phone (सम्पर्क) *
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="e.g. 9851023456"
+                    value={ownerPhone}
+                    onChange={(e) => setOwnerPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-orange-500 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Alternate / WhatsApp Phone
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="e.g. 01-4412345 or 9801..."
+                    value={ownerAlternatePhone}
+                    onChange={(e) => setOwnerAlternatePhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-orange-500 font-medium"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

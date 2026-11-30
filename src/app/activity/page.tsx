@@ -4,18 +4,12 @@ import React, { useState, useMemo } from "react";
 import {
   History,
   Search,
-  Filter,
-  User,
   Calendar,
   Lock,
-  ArrowRight,
-  ShieldCheck,
-  Tag,
-  Sparkles,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { ActivityLog, RecordType, ActivityAction } from "@/types";
-import { formatDateTime, formatDate } from "@/lib/formatters";
+import { RecordType, ActivityAction } from "@/types";
+import { formatDateTime } from "@/lib/formatters";
 
 export default function ActivityLogPage() {
   const { activityLogs, users } = useApp();

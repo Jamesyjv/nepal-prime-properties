@@ -5,24 +5,19 @@ import {
   Users,
   Plus,
   Search,
-  Filter,
   Phone,
-  Mail,
   AlertCircle,
-  Calendar,
-  Building2,
   Clock,
-  UserCheck,
-  Sparkles,
+  CheckCircle2,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { Client, ClientType } from "@/types";
+import { Client } from "@/types";
 import { formatNPR, formatDate, isOverdue } from "@/lib/formatters";
 import { ClientModal } from "@/components/clients/ClientModal";
 import { ClientProfileModal } from "@/components/clients/ClientProfileModal";
 
 export default function ClientsPage() {
-  const { clients, users } = useApp();
+  const { clients, users, updateClient } = useApp();
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -234,16 +229,47 @@ export default function ClientsPage() {
         </div>
       </div>
 
+      {/* Overdue Reassurance Banner */}
+      {statusFilter === "overdue" && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs">
+          <span>💡 <strong>Note:</strong> Clicking &quot;Clear Overdue&quot; clears the overdue alert while keeping the client permanently registered in your directory.</span>
+          <button
+            onClick={() => {
+              setTypeFilter("All");
+              setStatusFilter("All");
+            }}
+            className="text-orange-700 font-extrabold hover:underline shrink-0 text-xs text-left sm:text-right"
+          >
+            View All Registered Clients ({totalClients}) →
+          </button>
+        </div>
+      )}
+
       {/* Client List */}
       {filteredClients.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center">
           <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto mb-3">
-            <Users className="w-6 h-6" />
+            {statusFilter === "overdue" ? <CheckCircle2 className="w-6 h-6 text-emerald-600" /> : <Users className="w-6 h-6" />}
           </div>
-          <h3 className="text-base font-bold text-slate-900">No clients matched</h3>
+          <h3 className="text-base font-bold text-slate-900">
+            {statusFilter === "overdue" ? "All follow-ups are completed!" : "No clients matched"}
+          </h3>
           <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-            Try adjusting your search criteria or register a new client profile.
+            {statusFilter === "overdue"
+              ? "No overdue reminders remaining. All your clients remain safely registered in the directory."
+              : "Try adjusting your search criteria or register a new client profile."}
           </p>
+          {statusFilter === "overdue" && (
+            <button
+              onClick={() => {
+                setTypeFilter("All");
+                setStatusFilter("All");
+              }}
+              className="mt-4 px-4 py-2 rounded-xl bg-[#0B0F19] text-white text-xs font-bold hover:bg-slate-800 transition-colors"
+            >
+              View All Registered Clients ({totalClients})
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -325,9 +351,9 @@ export default function ClientsPage() {
 
                   {/* Follow-up Indicator */}
                   <div
-                    className={`mt-3.5 p-3 rounded-2xl flex items-center justify-between text-xs font-bold ${
+                    className={`mt-3.5 p-3 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-bold ${
                       isClientOverdue
-                        ? "bg-red-100 text-red-900 border border-red-200"
+                        ? "bg-red-50 border border-red-200 text-red-950 shadow-xs"
                         : "bg-slate-50 text-slate-800 border border-slate-200/70"
                     }`}
                   >
@@ -342,12 +368,34 @@ export default function ClientsPage() {
                           ? `Follow-up: ${formatDate(client.next_follow_up)}`
                           : "No follow-up set"}
                       </span>
+
+                      {isClientOverdue && (
+                        <span className="text-[9px] uppercase font-black px-1.5 py-0.2 rounded-full bg-red-600 text-white shrink-0">
+                          OVERDUE
+                        </span>
+                      )}
                     </div>
 
-                    {isClientOverdue && (
-                      <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-red-600 text-white shrink-0">
-                        OVERDUE
-                      </span>
+                    {/* Quick Resolve / Remove from Overdue Button (Keeps client in registered directory) */}
+                    {client.next_follow_up && (
+                      <div className="flex items-center gap-1 self-end sm:self-auto" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            await updateClient(client.id, { next_follow_up: undefined });
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-[10px] font-black transition-all flex items-center gap-1 shadow-xs active:scale-95 ${
+                            isClientOverdue
+                              ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                              : "bg-white hover:bg-slate-100 text-slate-700 border border-slate-200"
+                          }`}
+                          title="Marks follow-up completed. Removes from overdue while client remains registered in CRM."
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Clear Overdue</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -365,6 +413,7 @@ export default function ClientsPage() {
 
       {/* Modals */}
       <ClientModal
+        key={editingClient?.id ?? "new"}
         isOpen={isAddModalOpen}
         onClose={() => {
           setIsAddModalOpen(false);

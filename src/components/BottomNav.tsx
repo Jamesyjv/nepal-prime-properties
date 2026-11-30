@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   X,
   LogOut,
+  Calendar,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
@@ -30,12 +31,13 @@ export function BottomNav() {
   ];
 
   const moreTabs = [
+    { href: "/schedule", label: "Weekly Schedule", icon: Calendar, desc: "Action planner & site visits" },
     { href: "/finance", label: "Finance & Profit", icon: Wallet, desc: "Commissions & Expenses" },
     { href: "/activity", label: "Activity Audit", icon: History, desc: "Field-level change logs" },
     { href: "/team", label: "Team & Access", icon: ShieldCheck, desc: "Members & Access Code" },
   ];
 
-  const isMoreActive = ["/finance", "/activity", "/team"].some((path) =>
+  const isMoreActive = ["/schedule", "/finance", "/activity", "/team"].some((path) =>
     pathname.startsWith(path)
   );
 

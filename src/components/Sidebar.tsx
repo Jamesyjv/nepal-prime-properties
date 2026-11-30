@@ -12,10 +12,8 @@ import {
   History,
   ShieldCheck,
   LogOut,
-  Sparkles,
   HardDrive,
-  CloudCheck,
-  ChevronRight,
+  Calendar,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
@@ -24,6 +22,7 @@ export const NAV_ITEMS = [
   { href: "/properties", label: "Properties", icon: Building2 },
   { href: "/deals", label: "Deals Pipeline", icon: Handshake },
   { href: "/clients", label: "Clients Directory", icon: Users },
+  { href: "/schedule", label: "Weekly Schedule", icon: Calendar },
   { href: "/finance", label: "Finance & Profit", icon: Wallet },
   { href: "/activity", label: "Activity Audit", icon: History },
   { href: "/team", label: "Team & Access", icon: ShieldCheck },

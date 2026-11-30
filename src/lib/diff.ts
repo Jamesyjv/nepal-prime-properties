@@ -14,6 +14,22 @@ export function getPropertyDiff(oldProp: Property, newProp: Property): string[] 
     changes.push(`Status: ${oldProp.status} → ${newProp.status}`);
   }
 
+  if (oldProp.purpose !== newProp.purpose) {
+    changes.push(`Purpose: ${oldProp.purpose || "Sale"} → ${newProp.purpose || "Sale"}`);
+  }
+
+  if (oldProp.owner_name !== newProp.owner_name) {
+    changes.push(`Owner: "${oldProp.owner_name || ""}" → "${newProp.owner_name || ""}"`);
+  }
+
+  if (oldProp.owner_phone !== newProp.owner_phone) {
+    changes.push(`Owner phone: ${oldProp.owner_phone || "None"} → ${newProp.owner_phone || "None"}`);
+  }
+
+  if (oldProp.owner_alternate_phone !== newProp.owner_alternate_phone) {
+    changes.push(`Owner alt phone: ${oldProp.owner_alternate_phone || "None"} → ${newProp.owner_alternate_phone || "None"}`);
+  }
+
   if (oldProp.title !== newProp.title) {
     changes.push(`Title: "${oldProp.title}" → "${newProp.title}"`);
   }
@@ -74,6 +90,18 @@ export function getClientDiff(oldClient: Client, newClient: Client): string[] {
 
   if (oldClient.phone !== newClient.phone) {
     changes.push(`Phone: ${oldClient.phone} → ${newClient.phone}`);
+  }
+
+  if (oldClient.secondary_phone !== newClient.secondary_phone) {
+    changes.push(`Secondary phone: ${oldClient.secondary_phone || "None"} → ${newClient.secondary_phone || "None"}`);
+  }
+
+  if (oldClient.whatsapp_number !== newClient.whatsapp_number) {
+    changes.push(`WhatsApp: ${oldClient.whatsapp_number || "None"} → ${newClient.whatsapp_number || "None"}`);
+  }
+
+  if (oldClient.alternate_contact_name !== newClient.alternate_contact_name) {
+    changes.push(`Alt contact: ${oldClient.alternate_contact_name || "None"} → ${newClient.alternate_contact_name || "None"}`);
   }
 
   if (oldClient.type !== newClient.type) {
@@ -150,6 +178,12 @@ export function getDealDiff(oldDeal: Deal, newDeal: Deal): string[] {
   const newChecked = Object.values(newDeal.checklist || {}).filter(Boolean).length;
   if (oldChecked !== newChecked) {
     changes.push(`Document checklist: ${newChecked}/5 items completed`);
+  }
+
+  if (oldDeal.document_photos?.length !== newDeal.document_photos?.length) {
+    changes.push(
+      `Document photos: ${oldDeal.document_photos?.length || 0} → ${newDeal.document_photos?.length || 0} images`
+    );
   }
 
   if (oldDeal.notes !== newDeal.notes) {

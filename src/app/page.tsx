@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -10,50 +10,47 @@ import {
   AlertCircle,
   ArrowRight,
   Plus,
-  DollarSign,
-  Users,
   Handshake,
   Calendar,
   Sparkles,
-  ExternalLink,
   Phone,
-  ShieldCheck,
-  ChevronRight,
+  User,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { formatNPR, formatNPRShort, formatDate, isOverdue } from "@/lib/formatters";
 
 export default function DashboardPage() {
-  const { properties, deals, clients, activityLogs, currentUser } = useApp();
+  const { properties, deals, clients, activityLogs, currentUser, updateClient } = useApp();
 
-  // Metrics Calculations
+  // Primary Scope Switcher: 'company' (Nepal Prime Properties) vs 'personal' (currentUser)
+  const [dashboardScope, setDashboardScope] = useState<"company" | "personal">("company");
+
+  // Metrics Calculations: Total Properties
   const totalProperties = properties.length;
   const availableProperties = properties.filter((p) => p.status === "Available").length;
   const inProgressProperties = properties.filter((p) => p.status === "In Progress").length;
   const closedProperties = properties.filter((p) => p.status === "Sold").length;
 
-  // Expected commission (pending deals)
+  // 1. Company Deals & Commissions (Nepal Prime Properties Total)
   const pendingDeals = deals.filter(
     (d) => d.stage !== "Closed" && d.stage !== "Cancelled"
   );
-  const expectedCommission = pendingDeals.reduce(
+  const companyExpectedCommission = pendingDeals.reduce(
     (sum, d) => sum + (Number(d.commission_amount) || 0),
     0
   );
 
-  // Earned commission (closed deals only)
   const closedDeals = deals.filter((d) => d.stage === "Closed");
-  const earnedCommission = closedDeals.reduce(
+  const companyEarnedCommission = closedDeals.reduce(
     (sum, d) => sum + (Number(d.commission_amount) || 0),
     0
   );
 
-  // This month's earnings
   const now = new Date();
   const currentMonth = now.getMonth();
   const currentYear = now.getFullYear();
 
-  const thisMonthEarnings = closedDeals
+  const companyThisMonthEarnings = closedDeals
     .filter((d) => {
       const dealDate = new Date(d.updated_at || d.created_at);
       return (
@@ -63,10 +60,73 @@ export default function DashboardPage() {
     })
     .reduce((sum, d) => sum + (Number(d.commission_amount) || 0), 0);
 
+  // 2. Personal Deals & Commissions (for currentUser)
+  const myClosedDeals = closedDeals.filter((d) => {
+    if (d.commission_splits && d.commission_splits.length > 0) {
+      return d.commission_splits.some((s) => s.member_id === currentUser?.id);
+    }
+    return d.closing_member_id === currentUser?.id;
+  });
+
+  const myEarnedCommission = closedDeals.reduce((sum, d) => {
+    if (d.commission_splits && d.commission_splits.length > 0) {
+      const split = d.commission_splits.find((s) => s.member_id === currentUser?.id);
+      return sum + (split?.amount || 0);
+    }
+    if (d.closing_member_id === currentUser?.id) {
+      return sum + (Number(d.commission_amount) || 0);
+    }
+    return sum;
+  }, 0);
+
+  const myPendingDeals = pendingDeals.filter((d) => {
+    if (d.commission_splits && d.commission_splits.length > 0) {
+      return d.commission_splits.some((s) => s.member_id === currentUser?.id);
+    }
+    return d.closing_member_id === currentUser?.id;
+  });
+
+  const myExpectedCommission = pendingDeals.reduce((sum, d) => {
+    if (d.commission_splits && d.commission_splits.length > 0) {
+      const split = d.commission_splits.find((s) => s.member_id === currentUser?.id);
+      return sum + (split?.amount || 0);
+    }
+    if (d.closing_member_id === currentUser?.id) {
+      return sum + (Number(d.commission_amount) || 0);
+    }
+    return sum;
+  }, 0);
+
+  const myThisMonthEarnings = myClosedDeals
+    .filter((d) => {
+      const dealDate = new Date(d.updated_at || d.created_at);
+      return (
+        dealDate.getMonth() === currentMonth &&
+        dealDate.getFullYear() === currentYear
+      );
+    })
+    .reduce((sum, d) => {
+      if (d.commission_splits && d.commission_splits.length > 0) {
+        const split = d.commission_splits.find((s) => s.member_id === currentUser?.id);
+        return sum + (split?.amount || 0);
+      }
+      if (d.closing_member_id === currentUser?.id) {
+        return sum + (Number(d.commission_amount) || 0);
+      }
+      return sum;
+    }, 0);
+
   // Overdue follow-ups (red alert)
   const overdueClients = clients.filter(
     (c) => c.next_follow_up && isOverdue(c.next_follow_up)
   );
+
+  const myOverdueClients = overdueClients.filter(
+    (c) => c.assigned_to === currentUser?.id
+  );
+
+  // Active deals to preview based on scope
+  const displayPendingDeals = dashboardScope === "personal" ? myPendingDeals : pendingDeals;
 
   // Latest activity feed
   const recentActivities = activityLogs.slice(0, 6);
@@ -113,67 +173,113 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Scope Switcher: Company Performance vs My Personal Share */}
+      <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/90 flex flex-col sm:flex-row gap-1.5">
+        <button
+          onClick={() => setDashboardScope("company")}
+          className={`flex-1 flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
+            dashboardScope === "company"
+              ? "bg-[#0B0F19] text-white shadow-md shadow-slate-900/15"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+          }`}
+        >
+          <Building2 className={`w-4 h-4 ${dashboardScope === "company" ? "text-orange-400" : "text-slate-400"}`} />
+          <span>🏢 Nepal Prime Properties (Company Portfolio & Gross Revenue)</span>
+        </button>
+
+        <button
+          onClick={() => setDashboardScope("personal")}
+          className={`flex-1 flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
+            dashboardScope === "personal"
+              ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+          }`}
+        >
+          <User className="w-4 h-4" />
+          <span>👤 My Personal Earnings & Pipeline ({currentUser?.name?.split(" ")[0] || "Me"})</span>
+        </button>
+      </div>
+
       {/* Top 4 Key Financial & Operational Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Earned Commission (Luxury Deep Obsidian Tile) */}
+        {/* Card 1: Earned Commission (Company Gross vs Personal Cut) */}
         <div className="relative overflow-hidden p-5 rounded-3xl bg-[#0B0F19] border border-slate-800 text-white shadow-xl hover:border-slate-700 transition-all">
           <div className="flex items-center justify-between mb-3">
             <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Earned Commission
+              {dashboardScope === "personal" ? "My Earned Commission (Personal)" : "Company Earned Commission (Gross)"}
             </span>
             <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            {formatNPR(earnedCommission)}
+            {formatNPR(dashboardScope === "personal" ? myEarnedCommission : companyEarnedCommission)}
           </div>
-          <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold text-emerald-400">
-            <span>{closedDeals.length} closed deals</span>
-            <span className="text-slate-500 font-normal">• 100% realized</span>
+          <div className="flex flex-wrap items-center gap-1.5 mt-2 text-xs font-semibold text-emerald-400">
+            {dashboardScope === "personal" ? (
+              <>
+                <span>{myClosedDeals.length} personal deals closed</span>
+                <span className="text-slate-500 font-normal">• Company: {formatNPRShort(companyEarnedCommission)}</span>
+              </>
+            ) : (
+              <>
+                <span>{closedDeals.length} closed deals</span>
+                <span className="text-slate-500 font-normal">• My Share: {formatNPRShort(myEarnedCommission)}</span>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Expected Commission (Crisp Luxury White Card with Orange Accent) */}
+        {/* Card 2: Expected Commission (Company Pipeline vs Personal Pipeline) */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/90 shadow-[0_4px_20px_-2px_rgba(15,23,42,0.04)] hover:border-orange-300 transition-all">
           <div className="flex items-center justify-between mb-3">
             <span className="text-[10px] font-black text-orange-700 uppercase tracking-widest">
-              Expected Commission
+              {dashboardScope === "personal" ? "My Expected Commission" : "Company Expected Pipeline"}
             </span>
             <div className="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-md shadow-orange-500/25">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-orange-600 tracking-tight">
-            {formatNPR(expectedCommission)}
+            {formatNPR(dashboardScope === "personal" ? myExpectedCommission : companyExpectedCommission)}
           </div>
           <p className="text-xs text-slate-500 mt-2 font-medium">
-            <strong className="text-slate-800 font-bold">{pendingDeals.length} deals</strong> in active pipeline
+            {dashboardScope === "personal" ? (
+              <>
+                <strong className="text-slate-800 font-bold">{myPendingDeals.length} deals</strong> in your personal pipeline
+              </>
+            ) : (
+              <>
+                <strong className="text-slate-800 font-bold">{pendingDeals.length} deals</strong> across brokerage • My Cut: {formatNPRShort(myExpectedCommission)}
+              </>
+            )}
           </p>
         </div>
 
-        {/* This Month's Closed Earnings */}
+        {/* Card 3: This Month's Realized Earnings */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/90 shadow-[0_4px_20px_-2px_rgba(15,23,42,0.04)] hover:border-slate-300 transition-all">
           <div className="flex items-center justify-between mb-3">
             <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-              This Month's Realized
+              {dashboardScope === "personal" ? "My Month Realized" : "This Month Realized (Company)"}
             </span>
             <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
               <Calendar className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            {formatNPR(thisMonthEarnings)}
+            {formatNPR(dashboardScope === "personal" ? myThisMonthEarnings : companyThisMonthEarnings)}
           </div>
           <p className="text-xs text-slate-500 mt-2 font-medium">
-            Current calendar month settlement
+            {dashboardScope === "personal"
+              ? "Your realized personal payout this month"
+              : "Current calendar month brokerage settlement"}
           </p>
         </div>
 
-        {/* Overdue Follow-ups (Alert Red) */}
+        {/* Card 4: Overdue Follow-ups */}
         <div
           className={`p-5 rounded-3xl border transition-all ${
-            overdueClients.length > 0
+            (dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length) > 0
               ? "bg-red-50/70 border-red-300 shadow-md shadow-red-500/5"
               : "bg-white border-slate-200/90 shadow-[0_4px_20px_-2px_rgba(15,23,42,0.04)]"
           }`}
@@ -181,14 +287,16 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between mb-3">
             <span
               className={`text-[10px] font-black uppercase tracking-widest ${
-                overdueClients.length > 0 ? "text-red-800" : "text-slate-500"
+                (dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length) > 0
+                  ? "text-red-800"
+                  : "text-slate-500"
               }`}
             >
-              Overdue Follow-ups
+              {dashboardScope === "personal" ? "My Overdue Follow-ups" : "Overdue Follow-ups (All)"}
             </span>
             <div
               className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-                overdueClients.length > 0
+                (dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length) > 0
                   ? "bg-red-600 text-white shadow-md shadow-red-600/30 animate-pulse"
                   : "bg-emerald-100 text-emerald-700"
               }`}
@@ -198,18 +306,24 @@ export default function DashboardPage() {
           </div>
           <div
             className={`text-2xl sm:text-3xl font-black tracking-tight ${
-              overdueClients.length > 0 ? "text-red-600" : "text-slate-900"
+              (dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length) > 0
+                ? "text-red-600"
+                : "text-slate-900"
             }`}
           >
-            {overdueClients.length}
+            {dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length}
           </div>
           <p
             className={`text-xs mt-2 font-bold ${
-              overdueClients.length > 0 ? "text-red-700" : "text-emerald-700"
+              (dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length) > 0
+                ? "text-red-700"
+                : "text-emerald-700"
             }`}
           >
-            {overdueClients.length > 0
-              ? "Action needed: Clients past due date"
+            {(dashboardScope === "personal" ? myOverdueClients.length : overdueClients.length) > 0
+              ? dashboardScope === "personal"
+                ? "Action needed: Clients assigned to you past due date"
+                : "Action needed: Clients past due date"
               : "All follow-ups are up to date"}
           </p>
         </div>
@@ -312,6 +426,14 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => updateClient(client.id, { next_follow_up: undefined })}
+                    className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
+                    title="Mark follow-up done (keeps client safely registered in directory)"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Done</span>
+                  </button>
                   <a
                     href={`tel:${client.phone}`}
                     className="p-2.5 rounded-xl bg-white border border-red-200 text-red-700 hover:bg-red-100 text-xs font-bold flex items-center gap-1.5 shadow-xs"
@@ -345,9 +467,13 @@ export default function DashboardPage() {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base tracking-tight">
-                    Active Deals Pipeline
+                    {dashboardScope === "personal" ? "My Active Pipeline" : "Active Deals Pipeline"}
                   </h3>
-                  <p className="text-xs text-slate-400">High-priority live negotiations</p>
+                  <p className="text-xs text-slate-400">
+                    {dashboardScope === "personal"
+                      ? `Your assigned negotiations (${myPendingDeals.length})`
+                      : `All live brokerage negotiations (${pendingDeals.length})`}
+                  </p>
                 </div>
               </div>
               <Link
@@ -359,13 +485,15 @@ export default function DashboardPage() {
               </Link>
             </div>
 
-            {pendingDeals.length === 0 ? (
+            {displayPendingDeals.length === 0 ? (
               <div className="text-center py-10 text-slate-400 text-xs">
-                No active deals in negotiation.
+                {dashboardScope === "personal"
+                  ? "No active pipeline deals currently assigned to you."
+                  : "No active deals in negotiation."}
               </div>
             ) : (
               <div className="space-y-3">
-                {pendingDeals.slice(0, 4).map((deal) => (
+                {displayPendingDeals.slice(0, 4).map((deal) => (
                   <Link
                     key={deal.id}
                     href={`/deals?id=${deal.id}`}
@@ -400,7 +528,11 @@ export default function DashboardPage() {
           </div>
 
           <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>{pendingDeals.length} active deals in pipeline</span>
+            <span>
+              {dashboardScope === "personal"
+                ? `${myPendingDeals.length} active deals in your personal pipeline`
+                : `${pendingDeals.length} active deals in company pipeline`}
+            </span>
             <Link
               href="/deals"
               className="text-orange-600 font-extrabold hover:underline"

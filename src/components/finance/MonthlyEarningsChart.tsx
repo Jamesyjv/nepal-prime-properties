@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { formatNPR, formatNPRShort } from "@/lib/formatters";
+import { formatNPR } from "@/lib/formatters";
 
 interface MonthlyData {
   month: string;
@@ -12,9 +12,21 @@ interface MonthlyData {
 
 interface MonthlyEarningsChartProps {
   data: MonthlyData[];
+  title?: string;
+  subtitle?: string;
+  incomeLabel?: string;
+  expenseLabel?: string;
+  netLabel?: string;
 }
 
-export function MonthlyEarningsChart({ data }: MonthlyEarningsChartProps) {
+export function MonthlyEarningsChart({
+  data,
+  title = "Monthly Revenue & Expenditure Trends",
+  subtitle = "Earned commission realized vs operational expenses across Kathmandu Valley transactions",
+  incomeLabel = "Revenue / Inflow",
+  expenseLabel = "Expenses",
+  netLabel = "Net Profit / Flow",
+}: MonthlyEarningsChartProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const maxVal = Math.max(
@@ -30,10 +42,10 @@ export function MonthlyEarningsChart({ data }: MonthlyEarningsChartProps) {
             Performance Analytics
           </div>
           <h3 className="font-black text-white text-lg tracking-tight mt-0.5">
-            Monthly Revenue & Expenditure Trends
+            {title}
           </h3>
           <p className="text-xs text-slate-400">
-            Earned commission realized vs operational expenses across Kathmandu Valley transactions
+            {subtitle}
           </p>
         </div>
 
@@ -41,11 +53,11 @@ export function MonthlyEarningsChart({ data }: MonthlyEarningsChartProps) {
         <div className="flex items-center gap-4 text-xs font-bold bg-slate-900/90 border border-slate-800 px-3.5 py-1.5 rounded-full self-start sm:self-auto">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shadow-sm shadow-orange-500/50" />
-            <span className="text-slate-200">Earned Commission</span>
+            <span className="text-slate-200">{incomeLabel}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-slate-600" />
-            <span className="text-slate-400">Expenses</span>
+            <span className="text-slate-400">{expenseLabel}</span>
           </div>
         </div>
       </div>
@@ -76,10 +88,10 @@ export function MonthlyEarningsChart({ data }: MonthlyEarningsChartProps) {
                 {isHovered && (
                   <div className="absolute -top-20 z-20 bg-slate-900 border border-slate-700 text-white text-[11px] font-bold p-3 rounded-2xl shadow-2xl pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150">
                     <div className="text-orange-400 font-black">{item.month}</div>
-                    <div className="mt-1">Earned: <span className="font-mono text-white">{formatNPR(item.earned)}</span></div>
-                    <div className="text-slate-400">Expenses: <span className="font-mono">{formatNPR(item.expenses)}</span></div>
+                    <div className="mt-1">{incomeLabel}: <span className="font-mono text-white">{formatNPR(item.earned)}</span></div>
+                    <div className="text-slate-400">{expenseLabel}: <span className="font-mono">{formatNPR(item.expenses)}</span></div>
                     <div className="text-emerald-400 border-t border-slate-700 mt-1.5 pt-1.5 flex justify-between gap-3">
-                      <span>Net Profit:</span>
+                      <span>{netLabel}:</span>
                       <span className="font-mono font-black">{formatNPR(item.net)}</span>
                     </div>
                   </div>

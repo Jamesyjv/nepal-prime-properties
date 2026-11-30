@@ -3,12 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Lock, Mail, ArrowRight, ShieldCheck, Sparkles } from "lucide-react";
+import { Building2, Lock, Mail, ArrowRight, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, users } = useApp();
+  const { login } = useApp();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,17 +26,7 @@ export default function LoginPage() {
     if (res.success) {
       router.push("/");
     } else {
-      setError(res.error || "Login failed");
-    }
-  };
-
-  const handleQuickLogin = async (userEmail: string) => {
-    setError(null);
-    setLoading(true);
-    const res = await login(userEmail);
-    setLoading(false);
-    if (res.success) {
-      router.push("/");
+      setError(res.error || "Authentication failed");
     }
   };
 
@@ -60,42 +50,45 @@ export default function LoginPage() {
               <span className="text-[10px] font-black uppercase tracking-widest text-orange-400">
                 Internal Ops Portal
               </span>
-              <span className="text-[9px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 font-bold uppercase">
-                Team Access
+              <span className="text-[9px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 font-bold uppercase flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3 text-orange-400" />
+                <span>Gmail Access Protected</span>
               </span>
             </div>
           </div>
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold">
+          <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold leading-relaxed">
             {error}
           </div>
         )}
 
-        {/* Login Form */}
+        {/* Gmail & Master Password Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-300 mb-1.5">
-              Email Address
+              Gmail Address *
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
               <input
                 type="email"
                 required
-                placeholder="name@nepalprime.com"
+                autoFocus
+                placeholder="yourname@gmail.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-700 bg-slate-900/90 text-white placeholder:text-slate-600 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-sm outline-none transition-all"
               />
             </div>
+            <p className="text-[10px] text-slate-400 mt-1">Must be an active @gmail.com address</p>
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-bold text-slate-300">
-                Password
+                Master Access Password *
               </label>
               <Link
                 href="/forgot-password"
@@ -120,45 +113,17 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 via-orange-600 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-extrabold text-sm shadow-lg shadow-orange-500/25 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 via-orange-600 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-extrabold text-sm shadow-lg shadow-orange-500/25 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
-            <span>{loading ? "Verifying..." : "Sign In to Operations"}</span>
+            <span>{loading ? "Authenticating..." : "Log In with Gmail"}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
-        {/* Signup Link */}
-        <div className="text-center pt-2 border-t border-slate-800 text-xs text-slate-400">
-          New team member?{" "}
-          <Link
-            href="/signup"
-            className="font-bold text-orange-400 hover:text-orange-300 hover:underline"
-          >
-            Register with Team Access Code
-          </Link>
-        </div>
-
-        {/* Quick Demo Switcher */}
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-black text-orange-400">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Quick Demo Logins (Click to switch user):</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => handleQuickLogin(u.email)}
-                className="p-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-left hover:border-orange-500/50 hover:bg-slate-800 transition-all text-xs"
-              >
-                <div className="font-bold text-white truncate">{u.name}</div>
-                <div className="text-[9px] text-orange-400 font-black uppercase mt-0.5">
-                  {u.role}
-                </div>
-              </button>
-            ))}
-          </div>
+        <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/80 text-center">
+          <p className="text-[11px] text-slate-400">
+            Protected internal operations system. Access is strictly granted to Gmail users with the master password.
+          </p>
         </div>
       </div>
     </div>

@@ -2,19 +2,13 @@
 
 import React, { useState } from "react";
 import {
-  ShieldCheck,
   Key,
   Users,
-  UserPlus,
   Trash2,
   Lock,
-  CheckCircle2,
-  AlertCircle,
   Copy,
-  ExternalLink,
   HardDrive,
   CloudCheck,
-  Sparkles,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { formatDate } from "@/lib/formatters";

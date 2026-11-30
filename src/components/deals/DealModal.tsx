@@ -1,16 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import {
   X,
   Handshake,
-  DollarSign,
-  Building2,
-  User,
-  FileCheck2,
-  Percent,
-  CheckSquare,
-  Users,
+  Upload,
+  Camera,
+  Trash2,
+  Eye,
 } from "lucide-react";
 import { Deal, DealStage, DealChecklist, CommissionSplit } from "@/types";
 import { useApp } from "@/context/AppContext";
@@ -32,19 +29,35 @@ export function DealModal({
   const { properties, clients, users, addDeal, updateDeal, currentUser } = useApp();
   const isEditing = Boolean(dealToEdit);
 
-  // Form State
-  const [propertyId, setPropertyId] = useState("");
-  const [buyerId, setBuyerId] = useState("");
-  const [stage, setStage] = useState<DealStage>("Inquiry");
-  const [agreedPrice, setAgreedPrice] = useState<number>(0);
-  const [tokenAmount, setTokenAmount] = useState<number>(0);
-  const [commissionPercent, setCommissionPercent] = useState<number>(2.0);
-  const [commissionAmount, setCommissionAmount] = useState<number>(0);
-  const [closingMemberId, setClosingMemberId] = useState("");
-  const [notes, setNotes] = useState("");
+  // Form State - initialized from props; parent uses key={} to remount on target change
+  const getDefaultPropertyId = () => dealToEdit?.property_id ?? properties.find((p) => p.status !== "Sold")?.id ?? "";
+  const getDefaultAgreedPrice = () => {
+    if (dealToEdit) return dealToEdit.agreed_price;
+    const prop = properties.find((p) => p.status !== "Sold");
+    return prop ? prop.asking_price : 10000000;
+  };
+  const [propertyId, setPropertyId] = useState(getDefaultPropertyId);
+  const initialProp = properties.find((p) => p.id === getDefaultPropertyId());
+  const [customPropertyTitle, setCustomPropertyTitle] = useState(
+    () => dealToEdit?.property_title || (initialProp ? `${initialProp.code ? `[${initialProp.code}] ` : ""}${initialProp.title}` : "")
+  );
+  const [buyerId, setBuyerId] = useState(() => dealToEdit?.buyer_id ?? clients.find((c) => c.type === "Buyer")?.id ?? "");
+  const [stage, setStage] = useState<DealStage>(() => dealToEdit?.stage ?? "Inquiry");
+  const [agreedPrice, setAgreedPrice] = useState<number>(getDefaultAgreedPrice);
+  const [tokenAmount, setTokenAmount] = useState<number>(() => dealToEdit?.token_amount ?? 0);
+  const [commissionPercent, setCommissionPercent] = useState<number>(() => dealToEdit?.commission_percent ?? 2.0);
+  const [closingMemberId, setClosingMemberId] = useState(() => dealToEdit?.closing_member_id ?? currentUser?.id ?? users[0]?.id ?? "");
+  const [notes, setNotes] = useState(() => dealToEdit?.notes ?? "");
+
+  // Document photos state
+  const [documentPhotos, setDocumentPhotos] = useState<string[]>(
+    () => dealToEdit?.document_photos ?? []
+  );
+  const [newPhotoUrl, setNewPhotoUrl] = useState("");
+  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
 
   // Checklist
-  const [checklist, setChecklist] = useState<DealChecklist>({
+  const [checklist, setChecklist] = useState<DealChecklist>(() => dealToEdit?.checklist ?? {
     lalpurja_copy: false,
     citizenship_copy: false,
     tax_clearance: false,
@@ -52,84 +65,44 @@ export function DealModal({
     agreement: false,
   });
 
-  // Commission splits state
-  const [splits, setSplits] = useState<{ [memberId: string]: number }>({});
+  // Commission splits state - initialized from props; parent uses key={} to remount
+  const getInitialSplits = () => {
+    if (dealToEdit?.commission_splits && dealToEdit.commission_splits.length > 0) {
+      const splitMap: { [key: string]: number } = {};
+      dealToEdit.commission_splits.forEach((s) => {
+        splitMap[s.member_id] = s.percentage;
+      });
+      return splitMap;
+    }
+    const initialMap: { [key: string]: number } = {};
+    const activeId = currentUser?.id || users[0]?.id;
+    if (activeId) initialMap[activeId] = 100;
+    return initialMap;
+  };
+  const [splits, setSplits] = useState<{ [memberId: string]: number }>(getInitialSplits);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Auto-calculate commission amount whenever agreedPrice or commissionPercent changes
-  useEffect(() => {
-    const calc = Math.round(((agreedPrice || 0) * (commissionPercent || 0)) / 100);
-    setCommissionAmount(calc);
-  }, [agreedPrice, commissionPercent]);
+  // Derived commission amount (no setState needed)
+  const commissionAmount = useMemo(
+    () => Math.round(((agreedPrice || 0) * (commissionPercent || 0)) / 100),
+    [agreedPrice, commissionPercent]
+  );
 
-  // Load existing deal or set defaults
-  useEffect(() => {
-    if (dealToEdit) {
-      setPropertyId(dealToEdit.property_id);
-      setBuyerId(dealToEdit.buyer_id);
-      setStage(dealToEdit.stage);
-      setAgreedPrice(dealToEdit.agreed_price);
-      setTokenAmount(dealToEdit.token_amount || 0);
-      setCommissionPercent(dealToEdit.commission_percent || 2.0);
-      setCommissionAmount(dealToEdit.commission_amount || 0);
-      setClosingMemberId(dealToEdit.closing_member_id || (currentUser?.id || ""));
-      setChecklist(
-        dealToEdit.checklist || {
-          lalpurja_copy: false,
-          citizenship_copy: false,
-          tax_clearance: false,
-          trace_map: false,
-          agreement: false,
-        }
-      );
-      setNotes(dealToEdit.notes || "");
-
-      // Load splits
-      const splitMap: { [key: string]: number } = {};
-      if (dealToEdit.commission_splits && dealToEdit.commission_splits.length > 0) {
-        dealToEdit.commission_splits.forEach((s) => {
-          splitMap[s.member_id] = s.percentage;
-        });
-      }
-      setSplits(splitMap);
-    } else {
-      // Defaults
-      const firstAvailableProp = properties.find((p) => p.status !== "Sold");
-      const firstBuyer = clients.find((c) => c.type === "Buyer");
-
-      setPropertyId(firstAvailableProp?.id || "");
-      setBuyerId(firstBuyer?.id || "");
-      setStage("Inquiry");
-      const defaultPrice = firstAvailableProp ? firstAvailableProp.asking_price : 10000000;
-      setAgreedPrice(defaultPrice);
-      setTokenAmount(0);
-      setCommissionPercent(2.0);
-      setClosingMemberId(currentUser?.id || (users[0]?.id || ""));
-      setChecklist({
-        lalpurja_copy: false,
-        citizenship_copy: false,
-        tax_clearance: false,
-        trace_map: false,
-        agreement: false,
-      });
-      setNotes("");
-
-      // Default splits: 100% to active closing member
-      const initialMap: { [key: string]: number } = {};
-      const activeId = currentUser?.id || users[0]?.id;
-      if (activeId) initialMap[activeId] = 100;
-      setSplits(initialMap);
-    }
-  }, [dealToEdit, isOpen, properties, clients, users, currentUser]);
-
-  // When selected property changes, set agreedPrice to its asking price
+  // When selected property changes, set agreedPrice to its asking price & sync custom name
   const handlePropertyChange = (newPropId: string) => {
     setPropertyId(newPropId);
+    if (newPropId === "custom") {
+      setCustomPropertyTitle("");
+      return;
+    }
     const prop = properties.find((p) => p.id === newPropId);
-    if (prop && (!agreedPrice || agreedPrice === 0)) {
-      setAgreedPrice(prop.asking_price);
+    if (prop) {
+      setCustomPropertyTitle(`${prop.code ? `[${prop.code}] ` : ""}${prop.title}`);
+      if (!agreedPrice || agreedPrice === 0) {
+        setAgreedPrice(prop.asking_price);
+      }
     }
   };
 
@@ -145,6 +118,33 @@ export function DealModal({
       ...prev,
       [key]: !prev[key],
     }));
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    Array.from(files).forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const result = event.target?.result as string;
+        if (result) {
+          setDocumentPhotos((prev) => [...prev, result]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = "";
+  };
+
+  const handleAddPhotoUrl = () => {
+    if (!newPhotoUrl.trim()) return;
+    setDocumentPhotos((prev) => [...prev, newPhotoUrl.trim()]);
+    setNewPhotoUrl("");
+  };
+
+  const handleRemovePhoto = (index: number) => {
+    setDocumentPhotos((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -179,10 +179,13 @@ export function DealModal({
 
     // RULE: If moving to Closed, ask confirmation if not already confirmed!
     if (stage === "Closed" && (!dealToEdit || dealToEdit.stage !== "Closed")) {
+      const effectivePropertyId = propertyId === "custom" || !propertyId ? (properties[0]?.id || "prop-1") : propertyId;
+      const effectivePropertyTitle = customPropertyTitle.trim() || (properties.find((p) => p.id === propertyId)?.title || "Property Asset");
+
       const pendingDealObject: Deal = {
         id: dealToEdit?.id || `deal-${Date.now()}`,
-        property_id: propertyId,
-        property_title: properties.find((p) => p.id === propertyId)?.title,
+        property_id: effectivePropertyId,
+        property_title: effectivePropertyTitle,
         buyer_id: buyerId,
         buyer_name: clients.find((c) => c.id === buyerId)?.name,
         stage: "Closed",
@@ -193,6 +196,7 @@ export function DealModal({
         commission_splits: commissionSplitsArray,
         closing_member_id: closingMemberId,
         checklist,
+        document_photos: documentPhotos,
         notes,
         created_by: dealToEdit?.created_by || (currentUser?.id || "user-1"),
         updated_by: currentUser?.id || "user-1",
@@ -210,8 +214,12 @@ export function DealModal({
     setIsSubmitting(true);
 
     try {
+      const effectivePropertyId = propertyId === "custom" || !propertyId ? (properties[0]?.id || "prop-1") : propertyId;
+      const effectivePropertyTitle = customPropertyTitle.trim() || (properties.find((p) => p.id === propertyId)?.title || "Property Asset");
+
       const payload = {
-        property_id: propertyId,
+        property_id: effectivePropertyId,
+        property_title: effectivePropertyTitle,
         buyer_id: buyerId,
         stage,
         agreed_price: Number(agreedPrice),
@@ -221,6 +229,7 @@ export function DealModal({
         commission_splits: commissionSplitsArray,
         closing_member_id: closingMemberId,
         checklist,
+        document_photos: documentPhotos,
         notes: notes.trim(),
       };
 
@@ -231,8 +240,8 @@ export function DealModal({
       }
 
       onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to save deal");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save deal");
     } finally {
       setIsSubmitting(false);
     }
@@ -285,10 +294,9 @@ export function DealModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Select Property *
+                  Select Property Asset *
                 </label>
                 <select
-                  required
                   value={propertyId}
                   onChange={(e) => handlePropertyChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs sm:text-sm font-semibold outline-none focus:border-orange-500 truncate"
@@ -296,9 +304,10 @@ export function DealModal({
                   <option value="">Select listed property...</option>
                   {properties.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.title} ({p.status}) — {formatNPR(p.asking_price)}
+                      {p.code ? `[${p.code}] ` : ""}{p.title} ({p.status}) — {formatNPR(p.asking_price)}
                     </option>
                   ))}
+                  <option value="custom">✏️ Enter Custom Property Name (Not in Catalog)...</option>
                 </select>
               </div>
 
@@ -320,6 +329,26 @@ export function DealModal({
                   ))}
                 </select>
               </div>
+            </div>
+
+            {/* Custom Property Title / Selected Property Name */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-bold text-gray-700">
+                  Property Name / Custom Title (प्रोपर्टीको नाम) *
+                </label>
+                <span className="text-[10px] text-orange-600 font-semibold">
+                  Customizable name for this deal
+                </span>
+              </div>
+              <input
+                type="text"
+                required
+                placeholder="e.g. [NPL001] Modern 4BHK Villa or Custom Property Description"
+                value={customPropertyTitle}
+                onChange={(e) => setCustomPropertyTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-orange-200 bg-orange-50/30 focus:bg-white text-xs sm:text-sm font-bold text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-200 transition-all"
+              />
             </div>
           </div>
 
@@ -349,7 +378,7 @@ export function DealModal({
             )}
             {stage === "Cancelled" && (
               <p className="text-[11px] text-red-600 font-bold mt-1 bg-red-50 p-2 rounded-lg border border-red-200">
-                Notice: If cancelled, property status immediately returns to "Available" and expected commission is zeroed out.
+                Notice: If cancelled, property status immediately returns to &quot;Available&quot; and expected commission is zeroed out.
               </p>
             )}
           </div>
@@ -540,6 +569,100 @@ export function DealModal({
               </div>
             </div>
 
+            {/* Document Photos & Scans Section */}
+            <div className="p-4 rounded-2xl bg-[#FFF7ED] border border-orange-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-xs">
+                    <Camera className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-gray-900 uppercase tracking-wider">
+                      Document Photos & Scans (कागजात फोटो / नक्सा)
+                    </h4>
+                    <p className="text-[11px] text-gray-500">
+                      Upload or attach photo copies of Lalpurja, citizenship, tax receipts, or agreements
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-300">
+                  {documentPhotos.length} Attached
+                </span>
+              </div>
+
+              {/* Upload Controls */}
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold shadow-sm active:scale-95 transition-all">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Upload Photos</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                {/* Paste Link Input */}
+                <div className="flex-1 flex items-center gap-2 min-w-[200px]">
+                  <input
+                    type="url"
+                    placeholder="Or paste photo/drive image URL..."
+                    value={newPhotoUrl}
+                    onChange={(e) => setNewPhotoUrl(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-orange-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddPhotoUrl}
+                    className="px-3.5 py-2 rounded-xl bg-gray-900 text-white text-xs font-bold hover:bg-black transition-colors"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              {/* Photos Gallery Thumbnails */}
+              {documentPhotos.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
+                  {documentPhotos.map((url, idx) => (
+                    <div
+                      key={idx}
+                      className="relative group rounded-xl overflow-hidden aspect-4/3 border border-orange-200 bg-gray-100 shadow-xs"
+                    >
+                      <img
+                        src={url}
+                        alt={`Document Scan ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhoto(url)}
+                          className="p-1.5 rounded-lg bg-white text-gray-900 hover:bg-orange-50"
+                          title="View full size"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePhoto(idx)}
+                          className="p-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700"
+                          title="Remove document"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-black/75 text-white">
+                        Doc #{idx + 1}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
                 Deal Notes & Terms
@@ -577,6 +700,45 @@ export function DealModal({
           </div>
         </form>
       </div>
+
+      {/* Full-Screen Document Lightbox Viewer */}
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-70 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div className="absolute top-5 right-5 flex items-center gap-3 z-80">
+            <a
+              href={previewPhoto}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-bold transition-colors"
+            >
+              Open Original
+            </a>
+            <button
+              onClick={() => setPreviewPhoto(null)}
+              className="p-2 rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+          <div
+            className="max-h-[85vh] max-w-4xl p-2 flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={previewPhoto}
+              alt="Document Scan Preview"
+              className="max-h-[80vh] max-w-full rounded-2xl object-contain shadow-2xl border border-white/10"
+            />
+          </div>
+          <p className="text-slate-400 text-xs mt-3">
+            Click outside or tap X to close viewer
+          </p>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { X, User, Phone, Mail, DollarSign, Calendar, Tag, ShieldCheck } from "lucide-react";
+import React, { useState } from "react";
+import { X, User } from "lucide-react";
 import { Client, ClientType, LeadSource } from "@/types";
 import { useApp } from "@/context/AppContext";
-import { formatNPR } from "@/lib/formatters";
+import { formatNPR, getTodayDateString } from "@/lib/formatters";
 
 interface ClientModalProps {
   isOpen: boolean;
@@ -16,45 +16,27 @@ export function ClientModal({ isOpen, onClose, clientToEdit }: ClientModalProps)
   const { users, addClient, updateClient, currentUser } = useApp();
   const isEditing = Boolean(clientToEdit);
 
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [type, setType] = useState<ClientType>("Buyer");
-  const [budget, setBudget] = useState<number>(0);
-  const [leadSource, setLeadSource] = useState<LeadSource>("Walk-in");
-  const [assignedTo, setAssignedTo] = useState("");
-  const [nextFollowUp, setNextFollowUp] = useState("");
-  const [notes, setNotes] = useState("");
+  // State initialized from props; parent uses key={} to remount on target change
+  const getDefaultFollowUp = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    return d.toISOString().split("T")[0];
+  };
+  const [name, setName] = useState(() => clientToEdit?.name ?? "");
+  const [phone, setPhone] = useState(() => clientToEdit?.phone ?? "");
+  const [secondaryPhone, setSecondaryPhone] = useState(() => clientToEdit?.secondary_phone ?? "");
+  const [whatsappNumber, setWhatsappNumber] = useState(() => clientToEdit?.whatsapp_number ?? "");
+  const [alternateContactName, setAlternateContactName] = useState(() => clientToEdit?.alternate_contact_name ?? "");
+  const [email, setEmail] = useState(() => clientToEdit?.email ?? "");
+  const [type, setType] = useState<ClientType>(() => clientToEdit?.type ?? "Buyer");
+  const [budget, setBudget] = useState<number>(() => clientToEdit?.budget ?? 20000000);
+  const [leadSource, setLeadSource] = useState<LeadSource>(() => clientToEdit?.lead_source ?? "Walk-in");
+  const [assignedTo, setAssignedTo] = useState(() => clientToEdit?.assigned_to ?? currentUser?.id ?? users[0]?.id ?? "");
+  const [nextFollowUp, setNextFollowUp] = useState(() => (clientToEdit ? (clientToEdit.next_follow_up || "") : getDefaultFollowUp()));
+  const [notes, setNotes] = useState(() => clientToEdit?.notes ?? "");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (clientToEdit) {
-      setName(clientToEdit.name);
-      setPhone(clientToEdit.phone);
-      setEmail(clientToEdit.email || "");
-      setType(clientToEdit.type);
-      setBudget(clientToEdit.budget || 0);
-      setLeadSource(clientToEdit.lead_source);
-      setAssignedTo(clientToEdit.assigned_to || (currentUser?.id || ""));
-      setNextFollowUp(clientToEdit.next_follow_up || "");
-      setNotes(clientToEdit.notes || "");
-    } else {
-      setName("");
-      setPhone("");
-      setEmail("");
-      setType("Buyer");
-      setBudget(20000000);
-      setLeadSource("Walk-in");
-      setAssignedTo(currentUser?.id || (users[0]?.id || ""));
-      // Default follow up 3 days from now
-      const defaultDate = new Date();
-      defaultDate.setDate(defaultDate.getDate() + 3);
-      setNextFollowUp(defaultDate.toISOString().split("T")[0]);
-      setNotes("");
-    }
-  }, [clientToEdit, isOpen, currentUser, users]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,12 +51,21 @@ export function ClientModal({ isOpen, onClose, clientToEdit }: ClientModalProps)
       return;
     }
 
+    const todayStr = getTodayDateString();
+    if (nextFollowUp && nextFollowUp < todayStr) {
+      setError("Follow-up date cannot be in the past. Only today or forward dates can be selected.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
       const payload = {
         name: name.trim(),
         phone: phone.trim(),
+        secondary_phone: secondaryPhone.trim() || undefined,
+        whatsapp_number: whatsappNumber.trim() || undefined,
+        alternate_contact_name: alternateContactName.trim() || undefined,
         email: email.trim(),
         type,
         budget: type === "Buyer" ? Number(budget) : undefined,
@@ -91,8 +82,8 @@ export function ClientModal({ isOpen, onClose, clientToEdit }: ClientModalProps)
       }
 
       onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to save client");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save client");
     } finally {
       setIsSubmitting(false);
     }
@@ -183,7 +174,7 @@ export function ClientModal({ isOpen, onClose, clientToEdit }: ClientModalProps)
 
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
-                Phone Number (Nepal Mobile) *
+                Primary Phone Number *
               </label>
               <input
                 type="tel"
@@ -193,6 +184,53 @@ export function ClientModal({ isOpen, onClose, clientToEdit }: ClientModalProps)
                 onChange={(e) => setPhone(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-sm outline-none transition-all"
               />
+            </div>
+          </div>
+
+          {/* Additional Custom Contact Numbers & WhatsApp */}
+          <div className="p-3.5 rounded-2xl bg-orange-50/50 border border-orange-100 space-y-3">
+            <div className="text-[11px] font-black uppercase tracking-wider text-orange-800">
+              Additional Contact Numbers & Relations
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Secondary / Landline Phone
+                </label>
+                <input
+                  type="tel"
+                  placeholder="e.g. 01-4412345 or 9801..."
+                  value={secondaryPhone}
+                  onChange={(e) => setSecondaryPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white focus:border-orange-500 text-xs outline-none transition-all"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  WhatsApp Number
+                </label>
+                <input
+                  type="tel"
+                  placeholder="e.g. 9851023456"
+                  value={whatsappNumber}
+                  onChange={(e) => setWhatsappNumber(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white focus:border-orange-500 text-xs outline-none transition-all"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Alternate Person / Relation
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Brother / Spouse / Manager"
+                  value={alternateContactName}
+                  onChange={(e) => setAlternateContactName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white focus:border-orange-500 text-xs outline-none transition-all"
+                />
+              </div>
             </div>
           </div>
 
@@ -289,15 +327,42 @@ export function ClientModal({ isOpen, onClose, clientToEdit }: ClientModalProps)
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">
-                Next Follow-up Date
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-bold text-gray-700">
+                  Next Follow-up Date
+                </label>
+                {nextFollowUp && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setNextFollowUp("");
+                    }}
+                    className="text-[11px] font-bold text-orange-600 hover:text-orange-700 hover:underline"
+                  >
+                    Clear (No Reminder)
+                  </button>
+                )}
+              </div>
               <input
                 type="date"
+                min={getTodayDateString()}
                 value={nextFollowUp}
-                onChange={(e) => setNextFollowUp(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const todayStr = getTodayDateString();
+                  if (val && val < todayStr) {
+                    setError("Follow-up date cannot be in the past. Please select today or a forward date.");
+                    return;
+                  }
+                  setError(null);
+                  setNextFollowUp(val);
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 text-sm outline-none transition-all"
               />
+              <span className="text-[10px] text-gray-400 mt-1 block">
+                Past dates disabled — only today or future dates allowed.
+              </span>
             </div>
           </div>
 

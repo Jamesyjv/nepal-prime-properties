@@ -5,24 +5,16 @@ import {
   Handshake,
   Plus,
   Search,
-  Filter,
   CheckCircle2,
-  Clock,
   TrendingUp,
   FileCheck2,
-  ChevronRight,
-  ArrowRight,
-  User,
-  Building2,
-  AlertTriangle,
-  XCircle,
   LayoutGrid,
   List,
-  Sparkles,
+  Camera,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Deal, DealStage } from "@/types";
-import { formatNPR, formatNPRShort, formatDate } from "@/lib/formatters";
+import { formatNPR, formatNPRShort } from "@/lib/formatters";
 import { DealModal } from "@/components/deals/DealModal";
 import { DealClosedConfirmModal } from "@/components/deals/DealClosedConfirmModal";
 
@@ -323,12 +315,20 @@ export default function DealsPage() {
                               </div>
                             </div>
 
-                            {/* Checklist indicator */}
+                            {/* Checklist & Document Photos indicator */}
                             <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                              <span className="flex items-center gap-1 font-semibold text-slate-700">
-                                <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>Docs: {verifiedDocs}/5</span>
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="flex items-center gap-1 font-semibold text-slate-700">
+                                  <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>Docs: {verifiedDocs}/5</span>
+                                </span>
+                                {deal.document_photos && deal.document_photos.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold">
+                                    <Camera className="w-3 h-3 text-orange-600" />
+                                    <span>{deal.document_photos.length}</span>
+                                  </span>
+                                )}
+                              </div>
                               <span className="text-[10px] text-slate-400 font-bold">
                                 {deal.closing_member_name?.split(" ")[0]}
                               </span>
@@ -422,7 +422,15 @@ export default function DealsPage() {
                       {formatNPR(deal.commission_amount)}
                     </td>
                     <td className="py-4 px-3 text-slate-600 font-bold">
-                      {Object.values(deal.checklist || {}).filter(Boolean).length}/5
+                      <div className="flex items-center gap-1.5">
+                        <span>{Object.values(deal.checklist || {}).filter(Boolean).length}/5</span>
+                        {deal.document_photos && deal.document_photos.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold">
+                            <Camera className="w-3 h-3 text-orange-600" />
+                            <span>{deal.document_photos.length}</span>
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-4 px-4 text-right font-bold text-slate-800">
                       {deal.closing_member_name}
@@ -437,6 +445,7 @@ export default function DealsPage() {
 
       {/* Modals */}
       <DealModal
+        key={editingDeal?.id ?? "new"}
         isOpen={isAddModalOpen}
         onClose={() => {
           setIsAddModalOpen(false);

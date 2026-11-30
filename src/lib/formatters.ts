@@ -176,3 +176,14 @@ export function isToday(dateString?: string): boolean {
     target.getDate() === today.getDate()
   );
 }
+
+/**
+ * Returns today's date in local YYYY-MM-DD format for date pickers.
+ */
+export function getTodayDateString(): string {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}

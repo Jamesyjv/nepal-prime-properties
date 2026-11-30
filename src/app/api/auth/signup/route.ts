@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       }
 
       // 3. Check current account count
-      const { count, error: countError } = await supabase
+      const { count } = await supabase
         .from("profiles")
         .select("*", { count: "exact", head: true });
 
@@ -102,9 +102,10 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true, role: "member" });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
     return NextResponse.json(
-      { error: err.message || "Internal server error" },
+      { error: message },
       { status: 500 }
     );
   }

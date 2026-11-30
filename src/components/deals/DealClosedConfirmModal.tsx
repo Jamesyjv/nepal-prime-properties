@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertTriangle, CheckCircle2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Deal } from "@/types";
 import { formatNPR } from "@/lib/formatters";
 
@@ -49,7 +49,7 @@ export function DealClosedConfirmModal({
             <ul className="space-y-1.5 text-gray-600 list-disc list-inside">
               <li>
                 Property status will update to{" "}
-                <strong className="text-blue-700">"SOLD"</strong>.
+                <strong className="text-blue-700">&quot;SOLD&quot;</strong>.
               </li>
               <li>
                 Commission of{" "}

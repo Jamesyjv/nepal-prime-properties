@@ -55,9 +55,10 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true, newCode: newCode.trim().toUpperCase() });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
     return NextResponse.json(
-      { error: err.message || "Internal server error" },
+      { error: message },
       { status: 500 }
     );
   }

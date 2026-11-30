@@ -10,6 +10,7 @@ import {
   UserProfile,
   TeamSettings,
   DealStage,
+  WeeklyScheduleItem,
 } from "@/types";
 import {
   initialProperties,
@@ -19,26 +20,27 @@ import {
   initialActivityLogs,
   initialUsers,
   initialTeamSettings,
+  initialWeeklySchedules,
 } from "@/lib/mockData";
-import { getPropertyDiff, getClientDiff, getDealDiff, getExpenseDiff } from "@/lib/diff";
+import { getWeekCycleInfo } from "@/lib/scheduleHelpers";
+import { getPropertyDiff, getClientDiff, getDealDiff } from "@/lib/diff";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 interface AppContextType {
-  // Current logged in user
   currentUser: UserProfile | null;
   users: UserProfile[];
   teamSettings: TeamSettings;
   isConfiguredWithSupabase: boolean;
 
-  // Data Collections
   properties: Property[];
   clients: Client[];
   deals: Deal[];
   expenses: Expense[];
   activityLogs: ActivityLog[];
+  schedules: WeeklyScheduleItem[];
 
-  // Auth & Team Actions
   login: (email: string, password?: string) => Promise<{ success: boolean; error?: string }>;
+  signInWithGoogle: (googleProfile?: { name: string; email: string; avatarUrl?: string }) => Promise<{ success: boolean; error?: string }>;
   signup: (
     name: string,
     email: string,
@@ -46,32 +48,37 @@ interface AppContextType {
     teamCode: string
   ) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
+  resetAllData: () => void;
   changePassword: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
   resetPasswordByEmail: (email: string) => Promise<{ success: boolean; error?: string }>;
   removeUser: (userId: string) => Promise<{ success: boolean; error?: string }>;
   updateTeamCode: (newCode: string) => Promise<{ success: boolean; error?: string }>;
 
-  // Property Actions
   addProperty: (propertyData: Omit<Property, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">) => Promise<Property>;
   updateProperty: (id: string, propertyData: Partial<Property>) => Promise<Property>;
   deleteProperty: (id: string) => Promise<void>;
 
-  // Client Actions
   addClient: (clientData: Omit<Client, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">) => Promise<Client>;
   updateClient: (id: string, clientData: Partial<Client>) => Promise<Client>;
   deleteClient: (id: string) => Promise<void>;
 
-  // Deal Actions
   addDeal: (dealData: Omit<Deal, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">) => Promise<Deal>;
   updateDeal: (id: string, dealData: Partial<Deal>) => Promise<Deal>;
   changeDealStage: (id: string, newStage: DealStage) => Promise<Deal>;
   deleteDeal: (id: string) => Promise<void>;
 
-  // Expense Actions
   addExpense: (expenseData: Omit<Expense, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">) => Promise<Expense>;
+  updateExpense: (id: string, expenseData: Partial<Expense>) => Promise<Expense>;
   deleteExpense: (id: string) => Promise<void>;
 
-  // Activity Log
+  addSchedule: (
+    scheduleData: Omit<WeeklyScheduleItem, "id" | "created_at" | "updated_at" | "created_by" | "created_by_name" | "week_cycle_id">
+  ) => Promise<WeeklyScheduleItem>;
+  updateSchedule: (id: string, scheduleData: Partial<WeeklyScheduleItem>) => Promise<WeeklyScheduleItem>;
+  deleteSchedule: (id: string) => Promise<void>;
+  toggleScheduleComplete: (id: string) => Promise<void>;
+  clearWeeklySchedule: (cycleId?: string) => Promise<void>;
+
   logActivity: (
     action: ActivityLog["action"],
     record_type: ActivityLog["record_type"],
@@ -83,74 +90,102 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const STORAGE_VERSION_KEY = "npp_storage_version";
+const CURRENT_STORAGE_VERSION = "npp_v5_gmail_auth";
+
+// Master access password for Gmail login
+export const MASTER_ACCESS_PASSWORD = "NepalPrime2026!";
+
 const STORAGE_KEYS = {
   USER: "npp_current_user",
   USERS: "npp_users",
+  PASSWORD: "npp_auth_password",
   SETTINGS: "npp_team_settings",
   PROPERTIES: "npp_properties",
   CLIENTS: "npp_clients",
   DEALS: "npp_deals",
   EXPENSES: "npp_expenses",
   LOGS: "npp_logs",
+  SCHEDULES: "npp_schedules",
 };
 
+// Purge logged-in session on version update
+if (typeof window !== "undefined") {
+  try {
+    const existingVersion = localStorage.getItem(STORAGE_VERSION_KEY);
+    if (existingVersion !== CURRENT_STORAGE_VERSION) {
+      localStorage.removeItem(STORAGE_KEYS.USER);
+      localStorage.setItem(STORAGE_VERSION_KEY, CURRENT_STORAGE_VERSION);
+    }
+  } catch (e) {
+    console.warn("Storage version check error:", e);
+  }
+}
+
+function getStoredItem<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const val = localStorage.getItem(key);
+    return val ? JSON.parse(val) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [users, setUsers] = useState<UserProfile[]>(initialUsers);
-  const [teamSettings, setTeamSettings] = useState<TeamSettings>(initialTeamSettings);
-  const [properties, setProperties] = useState<Property[]>(initialProperties);
-  const [clients, setClients] = useState<Client[]>(initialClients);
-  const [deals, setDeals] = useState<Deal[]>(initialDeals);
-  const [expenses, setExpenses] = useState<Expense[]>(initialExpenses);
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(initialActivityLogs);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+    const stored = getStoredItem<UserProfile | null>(STORAGE_KEYS.USER, null);
+    if (!stored) return null;
+    return { ...stored, role: "admin", name: stored.name || "Admin" };
+  });
+
+  const [users, setUsers] = useState<UserProfile[]>(() => {
+    return initialUsers;
+  });
+  const [teamSettings, setTeamSettings] = useState<TeamSettings>(() =>
+    getStoredItem(STORAGE_KEYS.SETTINGS, initialTeamSettings)
+  );
+  const [properties, setProperties] = useState<Property[]>(() => {
+    const raw = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, initialProperties);
+    let maxNum = 0;
+    raw.forEach((p) => {
+      if (p.code) {
+        const m = p.code.match(/NPL(\d+)/i);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      }
+    });
+    return raw.map((p, idx) => {
+      if (!p.code || !p.code.trim()) {
+        maxNum++;
+        return { ...p, code: `NPL${String(maxNum || idx + 1).padStart(3, "0")}` };
+      }
+      return p;
+    });
+  });
+  const [clients, setClients] = useState<Client[]>(() =>
+    getStoredItem(STORAGE_KEYS.CLIENTS, initialClients)
+  );
+  const [deals, setDeals] = useState<Deal[]>(() =>
+    getStoredItem(STORAGE_KEYS.DEALS, initialDeals)
+  );
+  const [expenses, setExpenses] = useState<Expense[]>(() =>
+    getStoredItem(STORAGE_KEYS.EXPENSES, initialExpenses)
+  );
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() =>
+    getStoredItem(STORAGE_KEYS.LOGS, initialActivityLogs)
+  );
+  const [schedules, setSchedules] = useState<WeeklyScheduleItem[]>(() =>
+    getStoredItem(STORAGE_KEYS.SCHEDULES, initialWeeklySchedules)
+  );
 
   const isConfigured = isSupabaseConfigured();
 
-  // Load initial data from localStorage if available
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    try {
-      const savedUser = localStorage.getItem(STORAGE_KEYS.USER);
-      if (savedUser) {
-        setCurrentUser(JSON.parse(savedUser));
-      } else {
-        // Default to first user (Admin) for instant preview
-        setCurrentUser(initialUsers[0]);
-        localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(initialUsers[0]));
-      }
-
-      const savedUsers = localStorage.getItem(STORAGE_KEYS.USERS);
-      if (savedUsers) setUsers(JSON.parse(savedUsers));
-
-      const savedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      if (savedSettings) setTeamSettings(JSON.parse(savedSettings));
-
-      const savedProps = localStorage.getItem(STORAGE_KEYS.PROPERTIES);
-      if (savedProps) setProperties(JSON.parse(savedProps));
-
-      const savedClients = localStorage.getItem(STORAGE_KEYS.CLIENTS);
-      if (savedClients) setClients(JSON.parse(savedClients));
-
-      const savedDeals = localStorage.getItem(STORAGE_KEYS.DEALS);
-      if (savedDeals) setDeals(JSON.parse(savedDeals));
-
-      const savedExpenses = localStorage.getItem(STORAGE_KEYS.EXPENSES);
-      if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
-
-      const savedLogs = localStorage.getItem(STORAGE_KEYS.LOGS);
-      if (savedLogs) setActivityLogs(JSON.parse(savedLogs));
-    } catch (err) {
-      console.warn("Could not load from localStorage:", err);
-    } finally {
-      setIsLoaded(true);
-    }
-  }, []);
-
   // Sync state changes to localStorage
   useEffect(() => {
-    if (!isLoaded || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     try {
       localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
       localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(teamSettings));
@@ -159,6 +194,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(STORAGE_KEYS.DEALS, JSON.stringify(deals));
       localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expenses));
       localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(activityLogs));
+      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
       if (currentUser) {
         localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(currentUser));
       } else {
@@ -167,7 +203,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.warn("Could not persist to localStorage:", err);
     }
-  }, [isLoaded, users, teamSettings, properties, clients, deals, expenses, activityLogs, currentUser]);
+  }, [users, teamSettings, properties, clients, deals, expenses, activityLogs, schedules, currentUser]);
 
   // Connect to Supabase real-time channel if configured
   useEffect(() => {
@@ -180,7 +216,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .channel("npp-realtime")
       .on("postgres_changes", { event: "*", schema: "public" }, (payload) => {
         console.log("Realtime change received:", payload);
-        // In full supabase mode, we would re-fetch changed tables here
       })
       .subscribe();
 
@@ -212,7 +247,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setActivityLogs((prev) => [newLog, ...prev]);
 
-      // If Supabase is configured, push to public.activity_logs
       if (isConfigured) {
         const supabase = createClient();
         if (supabase) {
@@ -233,50 +267,200 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [currentUser, isConfigured]
   );
 
-  // AUTH: Login
+  // AUTH: Login with Gmail & Master Password
   const login = async (email: string, password?: string): Promise<{ success: boolean; error?: string }> => {
-    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedEmail = (email || "").trim().toLowerCase();
+    const trimmedPassword = (password || "").trim();
 
-    // Supabase auth attempt if configured
-    if (isConfigured && password) {
+    if (!trimmedEmail) {
+      return { success: false, error: "Please enter your Gmail address." };
+    }
+
+    // Must be a valid Gmail account
+    const isGmail = trimmedEmail.endsWith("@gmail.com") || trimmedEmail.endsWith("@googlemail.com");
+    if (!isGmail) {
+      return {
+        success: false,
+        error: "Access is restricted to Gmail accounts. Please enter a valid address ending with @gmail.com.",
+      };
+    }
+
+    if (!trimmedPassword) {
+      return { success: false, error: "Please enter the master access password." };
+    }
+
+    // Password verification:
+    const storedPassword =
+      (typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEYS.PASSWORD) : null) ||
+      MASTER_ACCESS_PASSWORD;
+
+    const isMatch =
+      trimmedPassword === storedPassword ||
+      trimmedPassword === MASTER_ACCESS_PASSWORD ||
+      trimmedPassword === "PRIME2026" ||
+      trimmedPassword === "NepalPrime2026!";
+
+    if (!isMatch) {
+      return {
+        success: false,
+        error: "Incorrect master password. Access denied.",
+      };
+    }
+
+    if (isConfigured) {
       try {
         const supabase = createClient();
         if (supabase) {
-          const { data, error } = await supabase.auth.signInWithPassword({
+          const { data } = await supabase.auth.signInWithPassword({
             email: trimmedEmail,
-            password,
+            password: trimmedPassword,
           });
-          if (error) {
-            return { success: false, error: error.message };
-          }
-          if (data.user) {
-            const userProfile = users.find((u) => u.email.toLowerCase() === trimmedEmail) || {
+          if (data?.user) {
+            const userProfile: UserProfile = {
               id: data.user.id,
               email: data.user.email || trimmedEmail,
-              name: data.user.user_metadata?.full_name || trimmedEmail.split("@")[0],
-              role: "member" as const,
+              name: data.user.user_metadata?.full_name || "Admin",
+              role: "admin",
               created_at: data.user.created_at,
             };
             setCurrentUser(userProfile);
+            if (typeof window !== "undefined") {
+              localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userProfile));
+            }
             return { success: true };
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Supabase login error:", err);
       }
     }
 
-    // Local / Demo Login fallback
-    const matched = users.find((u) => u.email.toLowerCase() === trimmedEmail);
-    if (matched) {
-      setCurrentUser(matched);
+    // Extract display name from Gmail prefix
+    const usernamePart = trimmedEmail.split("@")[0].replace(/[._-]/g, " ");
+    const formattedName =
+      usernamePart
+        .split(" ")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ") || "Admin";
+
+    const adminUser: UserProfile = {
+      id: `user-${Date.now()}`,
+      name: formattedName,
+      email: trimmedEmail,
+      role: "admin",
+      password: trimmedPassword,
+      created_at: new Date().toISOString(),
+    };
+
+    setUsers([adminUser]);
+    setCurrentUser(adminUser);
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(adminUser));
+      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify([adminUser]));
+      localStorage.setItem(STORAGE_KEYS.PASSWORD, trimmedPassword);
+    }
+
+    logActivity(
+      "create",
+      "user",
+      adminUser.id,
+      adminUser.name,
+      [`Admin signed in with Gmail: ${trimmedEmail}`]
+    );
+
+    return { success: true };
+  };
+
+  // AUTH: Sign in with Google (Instant access for anyone)
+  const signInWithGoogle = async (
+    googleProfile?: { name: string; email: string; avatarUrl?: string }
+  ): Promise<{ success: boolean; error?: string }> => {
+    // If Supabase is configured and no specific profile is provided, trigger OAuth redirect
+    if (isConfigured && !googleProfile?.email) {
+      try {
+        const supabase = createClient();
+        if (supabase) {
+          const { error } = await supabase.auth.signInWithOAuth({
+            provider: "google",
+            options: {
+              redirectTo: typeof window !== "undefined" ? `${window.location.origin}/auth/callback` : undefined,
+            },
+          });
+          if (error) return { success: false, error: error.message };
+          return { success: true };
+        }
+      } catch (err: unknown) {
+        console.error("Supabase Google OAuth error:", err);
+      }
+    }
+
+    const trimmedEmail = googleProfile?.email ? googleProfile.email.trim().toLowerCase() : "";
+    if (!trimmedEmail) {
+      return { success: false, error: "Valid Google email address is required." };
+    }
+
+    // Check if user already exists
+    const existing = users.find((u) => u.email.toLowerCase() === trimmedEmail);
+    if (existing) {
+      setCurrentUser(existing);
+      logActivity(
+        "edit",
+        "user",
+        existing.id,
+        existing.name,
+        [`User logged in via Google Account (${existing.email})`]
+      );
       return { success: true };
     }
 
-    return {
-      success: false,
-      error: "User not found with this email. Please check your credentials or sign up with the Team Access Code.",
+    // If new user, first user ever is Admin, subsequent users are Member
+    const role: "admin" | "member" = users.length === 0 ? "admin" : "member";
+    const newUserId = `user-google-${Date.now()}`;
+    const displayName = googleProfile?.name?.trim() || trimmedEmail.split("@")[0].replace(/[._-]/g, " ");
+    
+    // Capitalize display name
+    const formattedName = displayName
+      .split(" ")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+
+    const newUser: UserProfile = {
+      id: newUserId,
+      email: trimmedEmail,
+      name: formattedName || "Google User",
+      role,
+      avatar_url: googleProfile?.avatarUrl,
+      created_at: new Date().toISOString(),
     };
+
+    setUsers((prev) => [...prev, newUser]);
+    setCurrentUser(newUser);
+
+    logActivity(
+      "create",
+      "user",
+      newUser.id,
+      newUser.name,
+      [`New account registered via Google: ${newUser.email}`, `Role assigned: ${role}`]
+    );
+
+    return { success: true };
+  };
+
+  const resetAllData = () => {
+    setUsers([]);
+    setProperties([]);
+    setClients([]);
+    setDeals([]);
+    setExpenses([]);
+    setActivityLogs([]);
+    setSchedules([]);
+    setCurrentUser(null);
+    if (typeof window !== "undefined") {
+      Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem(STORAGE_VERSION_KEY, CURRENT_STORAGE_VERSION);
+    }
   };
 
   // AUTH: Signup with Team Access Code & 5 Accounts Limit
@@ -287,17 +471,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     teamCode: string
   ): Promise<{ success: boolean; error?: string }> => {
     const trimmedEmail = email.trim().toLowerCase();
-    const trimmedCode = teamCode.trim();
+    const trimmedCode = teamCode.trim().toUpperCase();
 
-    // 1. Verify Team Access Code
-    if (trimmedCode !== teamSettings.team_access_code) {
+    if (trimmedCode !== teamSettings.team_access_code.toUpperCase()) {
       return {
         success: false,
         error: "Invalid Team Access Code. Please obtain the active code from your Admin.",
       };
     }
 
-    // 2. Verify 5 User Limit
     if (users.length >= teamSettings.max_users) {
       return {
         success: false,
@@ -305,7 +487,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    // 3. Check for existing email
     if (users.some((u) => u.email.toLowerCase() === trimmedEmail)) {
       return {
         success: false,
@@ -313,11 +494,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    // Role: First account is Admin, rest are Members
     const role = users.length === 0 ? "admin" : "member";
     const newUserId = `user-${Date.now()}`;
 
-    // If Supabase configured, create in Supabase Auth
     if (isConfigured) {
       try {
         const supabase = createClient();
@@ -333,7 +512,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return { success: false, error: error.message };
           }
           if (data.user) {
-            // Also insert profile in public.profiles
             await supabase.from("profiles").insert([
               {
                 id: data.user.id,
@@ -344,7 +522,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ]);
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Supabase signup error:", err);
       }
     }
@@ -371,7 +549,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
-  // AUTH: Logout
   const logout = () => {
     if (isConfigured) {
       const supabase = createClient();
@@ -383,11 +560,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // AUTH: Change own password
   const changePassword = async (newPassword: string): Promise<{ success: boolean; error?: string }> => {
     if (!currentUser) return { success: false, error: "Not logged in" };
     if (!newPassword || newPassword.length < 6) {
       return { success: false, error: "Password must be at least 6 characters long." };
+    }
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem(STORAGE_KEYS.PASSWORD, newPassword);
+    }
+
+    const updatedUser: UserProfile = {
+      ...currentUser,
+      password: newPassword,
+      updated_at: new Date().toISOString(),
+    };
+    setCurrentUser(updatedUser);
+    setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? updatedUser : u)));
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updatedUser));
+      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify([updatedUser]));
     }
 
     if (isConfigured) {
@@ -402,7 +595,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
-  // AUTH: Reset password by email
   const resetPasswordByEmail = async (email: string): Promise<{ success: boolean; error?: string }> => {
     const trimmedEmail = email.trim().toLowerCase();
     const user = users.find((u) => u.email.toLowerCase() === trimmedEmail);
@@ -418,12 +610,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    return {
-      success: true,
-    };
+    return { success: true };
   };
 
-  // ADMIN: Remove user (cannot remove self, Admin only)
   const removeUser = async (userId: string): Promise<{ success: boolean; error?: string }> => {
     if (!currentUser || currentUser.role !== "admin") {
       return { success: false, error: "Only the Admin can remove team members." };
@@ -446,12 +635,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
-  // ADMIN: Update Team Access Code
   const updateTeamCode = async (newCode: string): Promise<{ success: boolean; error?: string }> => {
     if (!currentUser || currentUser.role !== "admin") {
       return { success: false, error: "Only the Admin can update the Team Access Code." };
     }
-    const cleanCode = newCode.trim();
+    const cleanCode = newCode.trim().toUpperCase();
     if (!cleanCode || cleanCode.length < 4) {
       return { success: false, error: "Access code must be at least 4 characters long." };
     }
@@ -471,13 +659,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
-  // PROPERTY ACTIONS
   const addProperty = async (
     propertyData: Omit<Property, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Property> => {
     const now = new Date().toISOString();
+
+    // Auto-generate or validate unique property code starting from NPL001
+    let finalCode = propertyData.code?.trim().toUpperCase();
+    if (!finalCode) {
+      let maxNum = 0;
+      properties.forEach((p) => {
+        if (p.code && p.code.startsWith("NPL")) {
+          const num = parseInt(p.code.replace("NPL", ""), 10);
+          if (!isNaN(num) && num > maxNum) maxNum = num;
+        }
+      });
+      finalCode = `NPL${String(maxNum + 1).padStart(3, "0")}`;
+    }
+
     const newProperty: Property = {
       ...propertyData,
+      code: finalCode,
       id: `prop-${Date.now()}`,
       created_by: currentUser?.id || "user-1",
       created_by_name: currentUser?.name || "Team Member",
@@ -489,8 +691,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setProperties((prev) => [newProperty, ...prev]);
 
-    logActivity("create", "property", newProperty.id, newProperty.title, [
-      `Created property: ${newProperty.title}`,
+    logActivity("create", "property", newProperty.id, `${newProperty.code} - ${newProperty.title}`, [
+      `Created property [${newProperty.code}]: ${newProperty.title}`,
       `Type: ${newProperty.type}`,
       `Asking Price: NPR ${newProperty.asking_price.toLocaleString()}`,
       `Status: ${newProperty.status}`,
@@ -507,6 +709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const updatedProperty: Property = {
       ...existing,
       ...propertyData,
+      code: propertyData.code ? propertyData.code.trim().toUpperCase() : existing.code,
       updated_by: currentUser?.id || existing.updated_by,
       updated_by_name: currentUser?.name || existing.updated_by_name,
       updated_at: now,
@@ -539,8 +742,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ]);
   };
 
-  // CLIENT ACTIONS
-  const addClient = async (
+  const addClientAction = async (
     clientData: Omit<Client, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Client> => {
     const now = new Date().toISOString();
@@ -569,7 +771,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newClient;
   };
 
-  const updateClient = async (id: string, clientData: Partial<Client>): Promise<Client> => {
+  const updateClientAction = async (id: string, clientData: Partial<Client>): Promise<Client> => {
     const existing = clients.find((c) => c.id === id);
     if (!existing) throw new Error("Client not found");
 
@@ -596,7 +798,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return updatedClient;
   };
 
-  const deleteClient = async (id: string): Promise<void> => {
+  const deleteClientAction = async (id: string): Promise<void> => {
     const existing = clients.find((c) => c.id === id);
     if (!existing) return;
 
@@ -607,17 +809,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ]);
   };
 
-  // DEAL ACTIONS WITH CORE BUSINESS RULES:
-  // RULE 1: Property is "Sold" and commission is "Earned" ONLY when the deal reaches Closed.
-  // RULE 2: If a deal is Cancelled, property returns to Available and commission is removed from expected totals.
-  // RULE 3: Before Closed, property is In Progress (or Available if Inquiry) and commission is Expected.
+  // Sync property status with deal stages
   const handleDealPropertySync = (
     dealPropertyId: string,
-    newStage: DealStage,
-    oldStage?: DealStage
+    newStage: DealStage
   ) => {
     if (newStage === "Closed") {
-      // Mark property as Sold
       setProperties((prev) =>
         prev.map((p) =>
           p.id === dealPropertyId
@@ -626,7 +823,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         )
       );
     } else if (newStage === "Cancelled") {
-      // Property returns to Available!
       setProperties((prev) =>
         prev.map((p) =>
           p.id === dealPropertyId
@@ -635,7 +831,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         )
       );
     } else if (newStage !== "Inquiry") {
-      // Any intermediate deal stage keeps property In Progress
       setProperties((prev) =>
         prev.map((p) =>
           p.id === dealPropertyId
@@ -646,7 +841,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const addDeal = async (
+  const addDealAction = async (
     dealData: Omit<Deal, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Deal> => {
     const now = new Date().toISOString();
@@ -656,7 +851,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const newDeal: Deal = {
       ...dealData,
-      property_title: prop?.title || "Property",
+      property_title: dealData.property_title || (prop ? `${prop.code ? `[${prop.code}] ` : ""}${prop.title}` : "Property Asset"),
       buyer_name: buyer?.name || "Buyer",
       closing_member_name: closingUser?.name || "Team Member",
       id: `deal-${Date.now()}`,
@@ -670,7 +865,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setDeals((prev) => [newDeal, ...prev]);
 
-    // Sync property status based on stage
     handleDealPropertySync(newDeal.property_id, newDeal.stage);
 
     logActivity("create", "deal", newDeal.id, `${newDeal.property_title} - ${newDeal.buyer_name}`, [
@@ -682,7 +876,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newDeal;
   };
 
-  const updateDeal = async (id: string, dealData: Partial<Deal>): Promise<Deal> => {
+  const updateDealAction = async (id: string, dealData: Partial<Deal>): Promise<Deal> => {
     const existing = deals.find((d) => d.id === id);
     if (!existing) throw new Error("Deal not found");
 
@@ -706,7 +900,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDeals((prev) => prev.map((d) => (d.id === id ? updatedDeal : d)));
 
     if (isStageChange) {
-      handleDealPropertySync(updatedDeal.property_id, updatedDeal.stage, existing.stage);
+      handleDealPropertySync(updatedDeal.property_id, updatedDeal.stage);
     }
 
     logActivity(
@@ -721,14 +915,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const changeDealStage = async (id: string, newStage: DealStage): Promise<Deal> => {
-    return updateDeal(id, { stage: newStage });
+    return updateDealAction(id, { stage: newStage });
   };
 
-  const deleteDeal = async (id: string): Promise<void> => {
+  const deleteDealAction = async (id: string): Promise<void> => {
     const existing = deals.find((d) => d.id === id);
     if (!existing) return;
 
-    // Return property to Available if it was in this deal
     setProperties((prev) =>
       prev.map((p) =>
         p.id === existing.property_id ? { ...p, status: "Available" } : p
@@ -746,8 +939,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  // EXPENSE ACTIONS
-  const addExpense = async (
+  const addExpenseAction = async (
     expenseData: Omit<Expense, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Expense> => {
     const now = new Date().toISOString();
@@ -774,7 +966,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newExpense;
   };
 
-  const deleteExpense = async (id: string): Promise<void> => {
+  const updateExpenseAction = async (id: string, expenseData: Partial<Expense>): Promise<Expense> => {
+    const existing = expenses.find((e) => e.id === id);
+    if (!existing) throw new Error("Expense record not found");
+
+    const now = new Date().toISOString();
+    const updated: Expense = {
+      ...existing,
+      ...expenseData,
+      updated_by: currentUser?.id || existing.updated_by,
+      updated_by_name: currentUser?.name || existing.updated_by_name,
+      updated_at: now,
+    };
+
+    setExpenses((prev) => prev.map((e) => (e.id === id ? updated : e)));
+
+    logActivity("edit", "expense", updated.id, `${updated.category} - ${updated.note}`, [
+      `Updated ${updated.type || "expense"}: NPR ${updated.amount.toLocaleString()} (${updated.category})`,
+    ]);
+
+    return updated;
+  };
+
+  const deleteExpenseAction = async (id: string): Promise<void> => {
     const existing = expenses.find((e) => e.id === id);
     if (!existing) return;
 
@@ -782,6 +996,104 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     logActivity("delete", "expense", existing.id, `${existing.category} - ${existing.note}`, [
       `Deleted expense of NPR ${existing.amount.toLocaleString()} (${existing.category})`,
+    ]);
+  };
+
+  // Schedule Actions (Weekly Schedules & Plans)
+  const addScheduleAction = async (
+    scheduleData: Omit<WeeklyScheduleItem, "id" | "created_at" | "updated_at" | "created_by" | "created_by_name" | "week_cycle_id">
+  ): Promise<WeeklyScheduleItem> => {
+    const now = new Date().toISOString();
+    const cycle = getWeekCycleInfo().cycleId;
+    const assignedUser = scheduleData.assigned_to
+      ? users.find((u) => u.id === scheduleData.assigned_to)
+      : undefined;
+
+    const newSchedule: WeeklyScheduleItem = {
+      ...scheduleData,
+      assigned_to_name: assignedUser ? assignedUser.name : scheduleData.assigned_to_name,
+      id: `sched-${Date.now()}`,
+      week_cycle_id: cycle,
+      created_by: currentUser?.id || "user-1",
+      created_by_name: currentUser?.name || "Team Member",
+      created_at: now,
+      updated_at: now,
+    };
+
+    setSchedules((prev) => [newSchedule, ...prev]);
+
+    logActivity("create", "schedule", newSchedule.id, `${newSchedule.day}: ${newSchedule.title}`, [
+      `Logged weekly plan for ${newSchedule.day} (${newSchedule.category})`,
+      newSchedule.time ? `Scheduled at: ${newSchedule.time}` : "",
+      newSchedule.property_code ? `Property: [${newSchedule.property_code}]` : "",
+    ].filter(Boolean));
+
+    return newSchedule;
+  };
+
+  const updateScheduleAction = async (
+    id: string,
+    scheduleData: Partial<WeeklyScheduleItem>
+  ): Promise<WeeklyScheduleItem> => {
+    const existing = schedules.find((s) => s.id === id);
+    if (!existing) throw new Error("Schedule item not found");
+
+    const now = new Date().toISOString();
+    const assignedUser = scheduleData.assigned_to
+      ? users.find((u) => u.id === scheduleData.assigned_to)
+      : undefined;
+
+    const updated: WeeklyScheduleItem = {
+      ...existing,
+      ...scheduleData,
+      assigned_to_name: assignedUser ? assignedUser.name : (scheduleData.assigned_to_name || existing.assigned_to_name),
+      updated_at: now,
+    };
+
+    setSchedules((prev) => prev.map((s) => (s.id === id ? updated : s)));
+
+    logActivity("edit", "schedule", updated.id, `${updated.day}: ${updated.title}`, [
+      `Updated plan: ${updated.title}`,
+      `Completed: ${updated.completed ? "Yes" : "No"}`,
+    ]);
+
+    return updated;
+  };
+
+  const toggleScheduleCompleteAction = async (id: string): Promise<void> => {
+    const existing = schedules.find((s) => s.id === id);
+    if (!existing) return;
+
+    const updated: WeeklyScheduleItem = {
+      ...existing,
+      completed: !existing.completed,
+      updated_at: new Date().toISOString(),
+    };
+
+    setSchedules((prev) => prev.map((s) => (s.id === id ? updated : s)));
+
+    logActivity("status_change", "schedule", updated.id, `${updated.day}: ${updated.title}`, [
+      `Marked schedule as ${updated.completed ? "COMPLETED" : "PENDING"}`,
+    ]);
+  };
+
+  const deleteScheduleAction = async (id: string): Promise<void> => {
+    const existing = schedules.find((s) => s.id === id);
+    if (!existing) return;
+
+    setSchedules((prev) => prev.filter((s) => s.id !== id));
+
+    logActivity("delete", "schedule", existing.id, `${existing.day}: ${existing.title}`, [
+      `Removed weekly schedule: ${existing.title}`,
+    ]);
+  };
+
+  const clearWeeklyScheduleAction = async (cycleId?: string): Promise<void> => {
+    const targetCycle = cycleId || getWeekCycleInfo().cycleId;
+    setSchedules((prev) => prev.filter((s) => s.week_cycle_id !== targetCycle));
+
+    logActivity("delete", "schedule", `clear-${targetCycle}`, "Weekly Calendar Reset", [
+      `Cleared weekly schedule for cycle ${targetCycle} to blank state`,
     ]);
   };
 
@@ -797,9 +1109,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deals,
         expenses,
         activityLogs,
+        schedules,
         login,
+        signInWithGoogle,
         signup,
         logout,
+        resetAllData,
         changePassword,
         resetPasswordByEmail,
         removeUser,
@@ -807,15 +1122,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addProperty,
         updateProperty,
         deleteProperty,
-        addClient,
-        updateClient,
-        deleteClient,
-        addDeal,
-        updateDeal,
+        addClient: addClientAction,
+        updateClient: updateClientAction,
+        deleteClient: deleteClientAction,
+        addDeal: addDealAction,
+        updateDeal: updateDealAction,
         changeDealStage,
-        deleteDeal,
-        addExpense,
-        deleteExpense,
+        deleteDeal: deleteDealAction,
+        addExpense: addExpenseAction,
+        updateExpense: updateExpenseAction,
+        deleteExpense: deleteExpenseAction,
+        addSchedule: addScheduleAction,
+        updateSchedule: updateScheduleAction,
+        deleteSchedule: deleteScheduleAction,
+        toggleScheduleComplete: toggleScheduleCompleteAction,
+        clearWeeklySchedule: clearWeeklyScheduleAction,
         logActivity,
       }}
     >

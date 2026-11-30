@@ -50,8 +50,10 @@ create table if not exists public.clients (
 -- 5. Properties Table
 create table if not exists public.properties (
   id uuid primary key default gen_random_uuid(),
+  code text,
   title text not null,
-  type text not null check (type in ('Land', 'House', 'Apartment', 'Commercial')),
+  type text not null check (type in ('Land', 'House', 'Residential', 'Apartment', 'Commercial')),
+  purpose text not null default 'Sale' check (purpose in ('Sale', 'Lease')),
   municipality text not null,
   ward text not null,
   kitta_number text not null,
@@ -65,6 +67,9 @@ create table if not exists public.properties (
   facing text not null,
   asking_price numeric not null,
   owner_id uuid references public.clients(id) on delete set null,
+  owner_name text,
+  owner_phone text,
+  owner_alternate_phone text,
   lalpurja_status text not null default 'Available',
   notes text,
   status text not null default 'Available' check (status in ('Available', 'In Progress', 'Sold')),
@@ -91,6 +96,7 @@ create table if not exists public.deals (
   commission_splits jsonb default '[]'::jsonb,
   closing_member_id uuid references public.profiles(id) on delete set null,
   checklist jsonb default '{"lalpurja_copy": false, "citizenship_copy": false, "tax_clearance": false, "trace_map": false, "agreement": false}'::jsonb,
+  document_photos text[] default '{}',
   notes text,
   created_by uuid references public.profiles(id) on delete set null,
   updated_by uuid references public.profiles(id) on delete set null,
@@ -98,13 +104,19 @@ create table if not exists public.deals (
   updated_at timestamptz default now()
 );
 
--- 7. Expenses Table
+-- 7. Expenses & Financial Transactions Table
 create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
-  category text not null check (category in ('ads', 'photography', 'fuel', 'brokerage payout', 'other')),
+  category text not null,
   amount numeric not null,
   date date not null default current_date,
   note text not null,
+  type text not null default 'expense' check (type in ('income', 'expense')),
+  account text not null default 'company' check (account in ('company', 'personal')),
+  payment_method text default 'Bank Transfer',
+  deal_id uuid references public.deals(id) on delete set null,
+  deal_title text,
+  is_automated boolean default false,
   created_by uuid references public.profiles(id) on delete set null,
   updated_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz default now(),
@@ -124,6 +136,32 @@ create table if not exists public.activity_logs (
   created_at timestamptz default now()
 );
 
+-- 9. Weekly Schedules Table
+create table if not exists public.weekly_schedules (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  day text not null check (day in ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')),
+  date date,
+  time text,
+  category text not null default 'site_visit',
+  assigned_to text,
+  assigned_to_name text,
+  property_id uuid references public.properties(id) on delete set null,
+  property_code text,
+  property_title text,
+  client_id uuid references public.clients(id) on delete set null,
+  client_name text,
+  location text,
+  notes text,
+  completed boolean default false,
+  priority text not null default 'medium' check (priority in ('low', 'medium', 'high')),
+  week_cycle_id text not null,
+  created_by text not null default 'admin',
+  created_by_name text default 'Admin',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
 -- ====================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- Only logged-in (authenticated) users can read or write data.
@@ -136,6 +174,7 @@ alter table public.properties enable row level security;
 alter table public.deals enable row level security;
 alter table public.expenses enable row level security;
 alter table public.activity_logs enable row level security;
+alter table public.weekly_schedules enable row level security;
 
 -- team_settings policies
 create policy "Authenticated users can read team settings"
@@ -218,6 +257,19 @@ create policy "Authenticated users can read activity logs"
 
 create policy "Authenticated users can insert activity logs"
   on public.activity_logs for insert to authenticated with check (true);
+
+-- weekly_schedules policies
+create policy "Authenticated users can read weekly schedules"
+  on public.weekly_schedules for select to authenticated using (true);
+
+create policy "Authenticated users can insert weekly schedules"
+  on public.weekly_schedules for insert to authenticated with check (true);
+
+create policy "Authenticated users can update weekly schedules"
+  on public.weekly_schedules for update to authenticated using (true);
+
+create policy "Authenticated users can delete weekly schedules"
+  on public.weekly_schedules for delete to authenticated using (true);
 
 -- ====================================================================
 -- STORAGE BUCKET FOR PROPERTY PHOTOS

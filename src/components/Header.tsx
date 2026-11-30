@@ -7,8 +7,6 @@ import {
   Building2,
   Clock,
   AlertCircle,
-  Calendar,
-  Sparkles,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { isOverdue } from "@/lib/formatters";
@@ -26,6 +24,7 @@ export function Header() {
     if (pathname.startsWith("/properties")) return { title: "Property Inventory", tag: "Assets" };
     if (pathname.startsWith("/deals")) return { title: "Deals Pipeline", tag: "Transactions" };
     if (pathname.startsWith("/clients")) return { title: "Clients Directory", tag: "CRM" };
+    if (pathname.startsWith("/schedule")) return { title: "Weekly Schedule & Plans", tag: "Planner" };
     if (pathname.startsWith("/finance")) return { title: "Financial Overview", tag: "P&L" };
     if (pathname.startsWith("/activity")) return { title: "Activity Audit", tag: "Security" };
     if (pathname.startsWith("/team")) return { title: "Team & Controls", tag: "Settings" };
