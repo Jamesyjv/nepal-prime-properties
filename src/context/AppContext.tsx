@@ -109,36 +109,83 @@ const STORAGE_KEYS = {
   SCHEDULES: "npp_schedules",
 };
 
-// Cleaners for Supabase PostgreSQL schema compatibility
+// Cleaners for Supabase PostgreSQL schema compatibility with safe non-null defaults
 function cleanPropertyForSupabase(p: Property) {
   return {
-    ...p,
-    asking_price: Number(p.asking_price) || 0,
+    id: p.id,
+    code: p.code || "NPL001",
+    title: p.title || "Untitled Property",
+    type: p.type || "Land",
+    purpose: p.purpose || "Sale",
+    municipality: p.municipality || "Kathmandu Metropolitan City",
+    ward: p.ward || "1",
+    kitta_number: p.kitta_number || "N/A",
+    area_unit: p.area_unit || "rapd",
     area_ropani: Number(p.area_ropani) || 0,
     area_aana: Number(p.area_aana) || 0,
     area_paisa: Number(p.area_paisa) || 0,
     area_daam: Number(p.area_daam) || 0,
     area_sqft: Number(p.area_sqft) || 0,
+    road_width: p.road_width || "16 ft pitched",
+    facing: p.facing || "East",
+    asking_price: Number(p.asking_price) || 0,
+    owner_id: p.owner_id || null,
+    owner_name: p.owner_name || "Direct Owner",
+    owner_phone: p.owner_phone || null,
+    owner_alternate_phone: p.owner_alternate_phone || null,
+    lalpurja_status: p.lalpurja_status || "Available",
+    notes: p.notes || "",
+    status: p.status || "Available",
+    google_maps_link: p.google_maps_link || null,
     photos: Array.isArray(p.photos) ? p.photos : [],
+    photo_links: p.photo_links || null,
+    video_link: p.video_link || null,
+    created_by: p.created_by || "user-1",
+    created_by_name: p.created_by_name || "Admin",
+    updated_by: p.updated_by || "user-1",
+    updated_by_name: p.updated_by_name || "Admin",
+    created_at: p.created_at || new Date().toISOString(),
+    updated_at: p.updated_at || new Date().toISOString(),
   };
 }
 
 function cleanClientForSupabase(c: Client) {
   return {
-    ...c,
+    id: c.id,
+    name: c.name || "Client",
+    phone: c.phone || "9800000000",
+    email: c.email || null,
+    type: c.type || "Buyer",
     budget: c.budget ? Number(c.budget) : null,
+    lead_source: c.lead_source || "Walk-in",
+    assigned_to: c.assigned_to || null,
+    assigned_to_name: c.assigned_to_name || null,
     next_follow_up: c.next_follow_up && c.next_follow_up.trim() ? c.next_follow_up.trim() : null,
+    notes: c.notes || "",
+    created_by: c.created_by || "user-1",
+    created_by_name: c.created_by_name || "Admin",
+    updated_by: c.updated_by || "user-1",
+    updated_by_name: c.updated_by_name || "Admin",
+    created_at: c.created_at || new Date().toISOString(),
+    updated_at: c.updated_at || new Date().toISOString(),
   };
 }
 
 function cleanDealForSupabase(d: Deal) {
   return {
-    ...d,
+    id: d.id,
+    property_id: d.property_id || "prop-general",
+    property_title: d.property_title || "General Property",
+    buyer_id: d.buyer_id || "client-general",
+    buyer_name: d.buyer_name || "Direct Buyer",
+    stage: d.stage || "Inquiry",
     agreed_price: Number(d.agreed_price) || 0,
     token_amount: Number(d.token_amount) || 0,
-    commission_percent: Number(d.commission_percent) || 0,
+    commission_percent: Number(d.commission_percent) || 2.0,
     commission_amount: Number(d.commission_amount) || 0,
     commission_splits: Array.isArray(d.commission_splits) ? d.commission_splits : [],
+    closing_member_id: d.closing_member_id || null,
+    closing_member_name: d.closing_member_name || null,
     checklist: d.checklist || {
       lalpurja_copy: false,
       citizenship_copy: false,
@@ -147,23 +194,62 @@ function cleanDealForSupabase(d: Deal) {
       agreement: false,
     },
     document_photos: Array.isArray(d.document_photos) ? d.document_photos : [],
+    notes: d.notes || "",
+    created_by: d.created_by || "user-1",
+    created_by_name: d.created_by_name || "Admin",
+    updated_by: d.updated_by || "user-1",
+    updated_by_name: d.updated_by_name || "Admin",
+    created_at: d.created_at || new Date().toISOString(),
+    updated_at: d.updated_at || new Date().toISOString(),
   };
 }
 
 function cleanExpenseForSupabase(e: Expense) {
   return {
-    ...e,
+    id: e.id,
+    category: e.category || "other",
     amount: Number(e.amount) || 0,
     date: e.date && e.date.trim() ? e.date.trim() : new Date().toISOString().split("T")[0],
-    account: e.account || "company",
+    note: e.note || "General Transaction",
     type: e.type || "expense",
+    account: e.account || "company",
+    payment_method: e.payment_method || "Bank Transfer",
+    deal_id: e.deal_id || null,
+    deal_title: e.deal_title || null,
+    is_automated: Boolean(e.is_automated),
+    created_by: e.created_by || "user-1",
+    created_by_name: e.created_by_name || "Admin",
+    updated_by: e.updated_by || "user-1",
+    updated_by_name: e.updated_by_name || "Admin",
+    created_at: e.created_at || new Date().toISOString(),
+    updated_at: e.updated_at || new Date().toISOString(),
   };
 }
 
 function cleanScheduleForSupabase(s: WeeklyScheduleItem) {
   return {
-    ...s,
+    id: s.id,
+    title: s.title || "Weekly Schedule Item",
+    day: s.day || "Sunday",
     date: s.date && s.date.trim() ? s.date.trim() : null,
+    time: s.time || null,
+    category: s.category || "Site Visit",
+    assigned_to: s.assigned_to || null,
+    assigned_to_name: s.assigned_to_name || null,
+    property_id: s.property_id || null,
+    property_code: s.property_code || null,
+    property_title: s.property_title || null,
+    client_id: s.client_id || null,
+    client_name: s.client_name || null,
+    location: s.location || null,
+    notes: s.notes || "",
+    completed: Boolean(s.completed),
+    priority: s.priority || "medium",
+    week_cycle_id: s.week_cycle_id,
+    created_by: s.created_by || "user-1",
+    created_by_name: s.created_by_name || "Admin",
+    created_at: s.created_at || new Date().toISOString(),
+    updated_at: s.updated_at || new Date().toISOString(),
   };
 }
 
@@ -318,58 +404,93 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (!isMounted) return;
 
-        if (propsRes.data && propsRes.data.length > 0) {
-          setProperties(propsRes.data);
-        } else {
-          const localProps = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, []);
-          if (localProps.length > 0) {
-            client.from("properties").upsert(localProps.map(cleanPropertyForSupabase)).then();
-          }
+        // 1. Properties Sync (Merge Remote + Local unsynced)
+        const remoteProps = propsRes.data || [];
+        const localProps = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, []);
+        const missingProps = localProps.filter(
+          (lp) => !remoteProps.some((rp) => rp.id === lp.id || (rp.code && lp.code && rp.code.trim().toUpperCase() === lp.code.trim().toUpperCase()))
+        );
+        if (missingProps.length > 0) {
+          console.log("Syncing local properties to cloud:", missingProps.length);
+          await client.from("properties").upsert(missingProps.map(cleanPropertyForSupabase));
+        }
+        const mergedProps = [...remoteProps, ...missingProps];
+        if (mergedProps.length > 0) {
+          setProperties(mergedProps);
         }
 
-        if (clientsRes.data && clientsRes.data.length > 0) {
-          setClients(clientsRes.data);
-        } else {
-          const localClients = getStoredItem<Client[]>(STORAGE_KEYS.CLIENTS, []);
-          if (localClients.length > 0) {
-            client.from("clients").upsert(localClients.map(cleanClientForSupabase)).then();
-          }
+        // 2. Clients Sync (Merge Remote + Local unsynced)
+        const remoteClients = clientsRes.data || [];
+        const localClients = getStoredItem<Client[]>(STORAGE_KEYS.CLIENTS, []);
+        const missingClients = localClients.filter(
+          (lc) => !remoteClients.some((rc) => rc.id === lc.id)
+        );
+        if (missingClients.length > 0) {
+          console.log("Syncing local clients to cloud:", missingClients.length);
+          await client.from("clients").upsert(missingClients.map(cleanClientForSupabase));
+        }
+        const mergedClients = [...remoteClients, ...missingClients];
+        if (mergedClients.length > 0) {
+          setClients(mergedClients);
         }
 
-        if (dealsRes.data && dealsRes.data.length > 0) {
-          setDeals(dealsRes.data);
-        } else {
-          const localDeals = getStoredItem<Deal[]>(STORAGE_KEYS.DEALS, []);
-          if (localDeals.length > 0) {
-            client.from("deals").upsert(localDeals.map(cleanDealForSupabase)).then();
-          }
+        // 3. Deals Sync (Merge Remote + Local unsynced)
+        const remoteDeals = dealsRes.data || [];
+        const localDeals = getStoredItem<Deal[]>(STORAGE_KEYS.DEALS, []);
+        const missingDeals = localDeals.filter(
+          (ld) => !remoteDeals.some((rd) => rd.id === ld.id)
+        );
+        if (missingDeals.length > 0) {
+          console.log("Syncing local deals to cloud:", missingDeals.length);
+          await client.from("deals").upsert(missingDeals.map(cleanDealForSupabase));
+        }
+        const mergedDeals = [...remoteDeals, ...missingDeals];
+        if (mergedDeals.length > 0) {
+          setDeals(mergedDeals);
         }
 
-        if (expensesRes.data && expensesRes.data.length > 0) {
-          setRawExpenses(expensesRes.data);
-        } else {
-          const localExpenses = getStoredItem<Expense[]>(STORAGE_KEYS.EXPENSES, []);
-          if (localExpenses.length > 0) {
-            client.from("expenses").upsert(localExpenses.map(cleanExpenseForSupabase)).then();
-          }
+        // 4. Expenses Sync (Merge Remote + Local unsynced)
+        const remoteExpenses = expensesRes.data || [];
+        const localExpenses = getStoredItem<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+        const missingExpenses = localExpenses.filter(
+          (le) => !remoteExpenses.some((re) => re.id === le.id)
+        );
+        if (missingExpenses.length > 0) {
+          console.log("Syncing local expenses to cloud:", missingExpenses.length);
+          await client.from("expenses").upsert(missingExpenses.map(cleanExpenseForSupabase));
+        }
+        const mergedExpenses = [...remoteExpenses, ...missingExpenses];
+        if (mergedExpenses.length > 0) {
+          setRawExpenses(mergedExpenses);
         }
 
-        if (logsRes.data && logsRes.data.length > 0) {
-          setActivityLogs(logsRes.data);
-        } else {
-          const localLogs = getStoredItem<ActivityLog[]>(STORAGE_KEYS.LOGS, []);
-          if (localLogs.length > 0) {
-            client.from("activity_logs").upsert(localLogs).then();
-          }
+        // 5. Activity Logs Sync (Merge Remote + Local unsynced)
+        const remoteLogs = logsRes.data || [];
+        const localLogs = getStoredItem<ActivityLog[]>(STORAGE_KEYS.LOGS, []);
+        const missingLogs = localLogs.filter(
+          (ll) => !remoteLogs.some((rl) => rl.id === ll.id)
+        );
+        if (missingLogs.length > 0) {
+          await client.from("activity_logs").upsert(missingLogs);
+        }
+        const mergedLogs = [...remoteLogs, ...missingLogs];
+        if (mergedLogs.length > 0) {
+          setActivityLogs(mergedLogs);
         }
 
-        if (schedulesRes.data && schedulesRes.data.length > 0) {
-          setSchedules(schedulesRes.data);
-        } else {
-          const localScheds = getStoredItem<WeeklyScheduleItem[]>(STORAGE_KEYS.SCHEDULES, []);
-          if (localScheds.length > 0) {
-            client.from("weekly_schedules").upsert(localScheds.map(cleanScheduleForSupabase)).then();
-          }
+        // 6. Schedules Sync (Merge Remote + Local unsynced)
+        const remoteScheds = schedulesRes.data || [];
+        const localScheds = getStoredItem<WeeklyScheduleItem[]>(STORAGE_KEYS.SCHEDULES, []);
+        const missingScheds = localScheds.filter(
+          (ls) => !remoteScheds.some((rs) => rs.id === ls.id)
+        );
+        if (missingScheds.length > 0) {
+          console.log("Syncing local schedules to cloud:", missingScheds.length);
+          await client.from("weekly_schedules").upsert(missingScheds.map(cleanScheduleForSupabase));
+        }
+        const mergedScheds = [...remoteScheds, ...missingScheds];
+        if (mergedScheds.length > 0) {
+          setSchedules(mergedScheds);
         }
 
         if (settingsRes.data) {
