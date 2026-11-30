@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import {
   Property,
   Client,
@@ -91,7 +91,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const STORAGE_VERSION_KEY = "npp_storage_version";
-const CURRENT_STORAGE_VERSION = "npp_v5_gmail_auth";
+const CURRENT_STORAGE_VERSION = "npp_v6_supabase_sync";
 
 // Master access password for Gmail login
 export const MASTER_ACCESS_PASSWORD = "NepalPrime2026!";
@@ -109,17 +109,62 @@ const STORAGE_KEYS = {
   SCHEDULES: "npp_schedules",
 };
 
-// Purge logged-in session on version update
-if (typeof window !== "undefined") {
-  try {
-    const existingVersion = localStorage.getItem(STORAGE_VERSION_KEY);
-    if (existingVersion !== CURRENT_STORAGE_VERSION) {
-      localStorage.removeItem(STORAGE_KEYS.USER);
-      localStorage.setItem(STORAGE_VERSION_KEY, CURRENT_STORAGE_VERSION);
-    }
-  } catch (e) {
-    console.warn("Storage version check error:", e);
-  }
+// Cleaners for Supabase PostgreSQL schema compatibility
+function cleanPropertyForSupabase(p: Property) {
+  return {
+    ...p,
+    asking_price: Number(p.asking_price) || 0,
+    area_ropani: Number(p.area_ropani) || 0,
+    area_aana: Number(p.area_aana) || 0,
+    area_paisa: Number(p.area_paisa) || 0,
+    area_daam: Number(p.area_daam) || 0,
+    area_sqft: Number(p.area_sqft) || 0,
+    photos: Array.isArray(p.photos) ? p.photos : [],
+  };
+}
+
+function cleanClientForSupabase(c: Client) {
+  return {
+    ...c,
+    budget: c.budget ? Number(c.budget) : null,
+    next_follow_up: c.next_follow_up && c.next_follow_up.trim() ? c.next_follow_up.trim() : null,
+  };
+}
+
+function cleanDealForSupabase(d: Deal) {
+  return {
+    ...d,
+    agreed_price: Number(d.agreed_price) || 0,
+    token_amount: Number(d.token_amount) || 0,
+    commission_percent: Number(d.commission_percent) || 0,
+    commission_amount: Number(d.commission_amount) || 0,
+    commission_splits: Array.isArray(d.commission_splits) ? d.commission_splits : [],
+    checklist: d.checklist || {
+      lalpurja_copy: false,
+      citizenship_copy: false,
+      tax_clearance: false,
+      trace_map: false,
+      agreement: false,
+    },
+    document_photos: Array.isArray(d.document_photos) ? d.document_photos : [],
+  };
+}
+
+function cleanExpenseForSupabase(e: Expense) {
+  return {
+    ...e,
+    amount: Number(e.amount) || 0,
+    date: e.date && e.date.trim() ? e.date.trim() : new Date().toISOString().split("T")[0],
+    account: e.account || "company",
+    type: e.type || "expense",
+  };
+}
+
+function cleanScheduleForSupabase(s: WeeklyScheduleItem) {
+  return {
+    ...s,
+    date: s.date && s.date.trim() ? s.date.trim() : null,
+  };
 }
 
 function getStoredItem<T>(key: string, fallback: T): T {
@@ -140,11 +185,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [users, setUsers] = useState<UserProfile[]>(() => {
-    return initialUsers;
+    return getStoredItem<UserProfile[]>(STORAGE_KEYS.USERS, initialUsers);
   });
+
   const [teamSettings, setTeamSettings] = useState<TeamSettings>(() =>
     getStoredItem(STORAGE_KEYS.SETTINGS, initialTeamSettings)
   );
+
   const [properties, setProperties] = useState<Property[]>(() => {
     const raw = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, initialProperties);
     let maxNum = 0;
@@ -165,25 +212,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return p;
     });
   });
+
   const [clients, setClients] = useState<Client[]>(() =>
     getStoredItem(STORAGE_KEYS.CLIENTS, initialClients)
   );
+
   const [deals, setDeals] = useState<Deal[]>(() =>
     getStoredItem(STORAGE_KEYS.DEALS, initialDeals)
   );
-  const [expenses, setExpenses] = useState<Expense[]>(() =>
+
+  const [rawExpenses, setRawExpenses] = useState<Expense[]>(() =>
     getStoredItem(STORAGE_KEYS.EXPENSES, initialExpenses)
   );
+
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() =>
     getStoredItem(STORAGE_KEYS.LOGS, initialActivityLogs)
   );
+
   const [schedules, setSchedules] = useState<WeeklyScheduleItem[]>(() =>
     getStoredItem(STORAGE_KEYS.SCHEDULES, initialWeeklySchedules)
   );
 
   const isConfigured = isSupabaseConfigured();
 
-  // Sync state changes to localStorage
+  // PERSONAL FINANCE PRIVACY FILTER:
+  // - Nepal Prime Properties company finance is visible to EVERYONE in the team.
+  // - Personal finance (account === 'personal') is strictly visible ONLY to the user who created it.
+  const expenses = useMemo(() => {
+    return rawExpenses.filter((e) => {
+      const acc = e.account || "company";
+      if (acc === "company") return true;
+
+      // Personal finance: strictly private
+      if (!currentUser) return false;
+      const currentId = (currentUser.id || "").toLowerCase();
+      const currentEmail = (currentUser.email || "").toLowerCase();
+      const currentName = (currentUser.name || "").toLowerCase();
+      const createdBy = (e.created_by || "").toLowerCase();
+      const createdByName = (e.created_by_name || "").toLowerCase();
+
+      return (
+        (currentId && createdBy === currentId) ||
+        (currentEmail && createdBy === currentEmail) ||
+        (currentEmail && createdByName.includes(currentEmail)) ||
+        (currentName && createdByName === currentName)
+      );
+    });
+  }, [rawExpenses, currentUser]);
+
+  // Sync state changes to localStorage cache
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
@@ -192,7 +269,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(STORAGE_KEYS.PROPERTIES, JSON.stringify(properties));
       localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify(clients));
       localStorage.setItem(STORAGE_KEYS.DEALS, JSON.stringify(deals));
-      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expenses));
+      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(rawExpenses));
       localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(activityLogs));
       localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
       if (currentUser) {
@@ -203,28 +280,240 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.warn("Could not persist to localStorage:", err);
     }
-  }, [users, teamSettings, properties, clients, deals, expenses, activityLogs, schedules, currentUser]);
+  }, [users, teamSettings, properties, clients, deals, rawExpenses, activityLogs, schedules, currentUser]);
 
-  // Connect to Supabase real-time channel if configured
+  // SUPABASE CLOUD SYNC & REALTIME SUBSCRIPTION
   useEffect(() => {
     if (!isConfigured) return;
 
     const supabase = createClient();
     if (!supabase) return;
 
+    let isMounted = true;
+
+    async function loadCloudData() {
+      const client = createClient();
+      if (!client) return;
+
+      try {
+        const [
+          propsRes,
+          clientsRes,
+          dealsRes,
+          expensesRes,
+          logsRes,
+          schedulesRes,
+          settingsRes,
+          profilesRes,
+        ] = await Promise.all([
+          client.from("properties").select("*").order("created_at", { ascending: false }),
+          client.from("clients").select("*").order("created_at", { ascending: false }),
+          client.from("deals").select("*").order("created_at", { ascending: false }),
+          client.from("expenses").select("*").order("created_at", { ascending: false }),
+          client.from("activity_logs").select("*").order("created_at", { ascending: false }).limit(250),
+          client.from("weekly_schedules").select("*").order("created_at", { ascending: false }),
+          client.from("team_settings").select("*").limit(1).maybeSingle(),
+          client.from("profiles").select("*").order("created_at", { ascending: true }),
+        ]);
+
+        if (!isMounted) return;
+
+        if (propsRes.data && propsRes.data.length > 0) {
+          setProperties(propsRes.data);
+        } else {
+          const localProps = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, []);
+          if (localProps.length > 0) {
+            client.from("properties").upsert(localProps.map(cleanPropertyForSupabase)).then();
+          }
+        }
+
+        if (clientsRes.data && clientsRes.data.length > 0) {
+          setClients(clientsRes.data);
+        } else {
+          const localClients = getStoredItem<Client[]>(STORAGE_KEYS.CLIENTS, []);
+          if (localClients.length > 0) {
+            client.from("clients").upsert(localClients.map(cleanClientForSupabase)).then();
+          }
+        }
+
+        if (dealsRes.data && dealsRes.data.length > 0) {
+          setDeals(dealsRes.data);
+        } else {
+          const localDeals = getStoredItem<Deal[]>(STORAGE_KEYS.DEALS, []);
+          if (localDeals.length > 0) {
+            client.from("deals").upsert(localDeals.map(cleanDealForSupabase)).then();
+          }
+        }
+
+        if (expensesRes.data && expensesRes.data.length > 0) {
+          setRawExpenses(expensesRes.data);
+        } else {
+          const localExpenses = getStoredItem<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+          if (localExpenses.length > 0) {
+            client.from("expenses").upsert(localExpenses.map(cleanExpenseForSupabase)).then();
+          }
+        }
+
+        if (logsRes.data && logsRes.data.length > 0) {
+          setActivityLogs(logsRes.data);
+        } else {
+          const localLogs = getStoredItem<ActivityLog[]>(STORAGE_KEYS.LOGS, []);
+          if (localLogs.length > 0) {
+            client.from("activity_logs").upsert(localLogs).then();
+          }
+        }
+
+        if (schedulesRes.data && schedulesRes.data.length > 0) {
+          setSchedules(schedulesRes.data);
+        } else {
+          const localScheds = getStoredItem<WeeklyScheduleItem[]>(STORAGE_KEYS.SCHEDULES, []);
+          if (localScheds.length > 0) {
+            client.from("weekly_schedules").upsert(localScheds.map(cleanScheduleForSupabase)).then();
+          }
+        }
+
+        if (settingsRes.data) {
+          setTeamSettings(settingsRes.data);
+        }
+
+        if (profilesRes.data && profilesRes.data.length > 0) {
+          setUsers(profilesRes.data);
+        }
+      } catch (err) {
+        console.error("Supabase initial cloud fetch error:", err);
+      }
+    }
+
+    loadCloudData();
+
+    // Subscribe to Realtime Postgres Changes across all operational tables
     const channel = supabase
-      .channel("npp-realtime")
-      .on("postgres_changes", { event: "*", schema: "public" }, (payload) => {
-        console.log("Realtime change received:", payload);
-      })
+      .channel("npp-realtime-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "properties" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as Property;
+            setProperties((prev) => (prev.some((p) => p.id === row.id) ? prev : [row, ...prev]));
+          } else if (payload.eventType === "UPDATE") {
+            const row = payload.new as Property;
+            setProperties((prev) => prev.map((p) => (p.id === row.id ? row : p)));
+          } else if (payload.eventType === "DELETE") {
+            const oldId = payload.old.id;
+            setProperties((prev) => prev.filter((p) => p.id !== oldId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "clients" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as Client;
+            setClients((prev) => (prev.some((c) => c.id === row.id) ? prev : [row, ...prev]));
+          } else if (payload.eventType === "UPDATE") {
+            const row = payload.new as Client;
+            setClients((prev) => prev.map((c) => (c.id === row.id ? row : c)));
+          } else if (payload.eventType === "DELETE") {
+            const oldId = payload.old.id;
+            setClients((prev) => prev.filter((c) => c.id !== oldId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "deals" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as Deal;
+            setDeals((prev) => (prev.some((d) => d.id === row.id) ? prev : [row, ...prev]));
+          } else if (payload.eventType === "UPDATE") {
+            const row = payload.new as Deal;
+            setDeals((prev) => prev.map((d) => (d.id === row.id ? row : d)));
+          } else if (payload.eventType === "DELETE") {
+            const oldId = payload.old.id;
+            setDeals((prev) => prev.filter((d) => d.id !== oldId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "expenses" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as Expense;
+            setRawExpenses((prev) => (prev.some((e) => e.id === row.id) ? prev : [row, ...prev]));
+          } else if (payload.eventType === "UPDATE") {
+            const row = payload.new as Expense;
+            setRawExpenses((prev) => prev.map((e) => (e.id === row.id ? row : e)));
+          } else if (payload.eventType === "DELETE") {
+            const oldId = payload.old.id;
+            setRawExpenses((prev) => prev.filter((e) => e.id !== oldId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "weekly_schedules" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as WeeklyScheduleItem;
+            setSchedules((prev) => (prev.some((s) => s.id === row.id) ? prev : [row, ...prev]));
+          } else if (payload.eventType === "UPDATE") {
+            const row = payload.new as WeeklyScheduleItem;
+            setSchedules((prev) => prev.map((s) => (s.id === row.id ? row : s)));
+          } else if (payload.eventType === "DELETE") {
+            const oldId = payload.old.id;
+            setSchedules((prev) => prev.filter((s) => s.id !== oldId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "activity_logs" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as ActivityLog;
+            setActivityLogs((prev) => (prev.some((l) => l.id === row.id) ? prev : [row, ...prev]));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "team_settings" },
+        (payload) => {
+          if (payload.eventType === "UPDATE") {
+            const row = payload.new as TeamSettings;
+            setTeamSettings(row);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as UserProfile;
+            setUsers((prev) => (prev.some((u) => u.id === row.id) ? prev : [...prev, row]));
+          } else if (payload.eventType === "UPDATE") {
+            const row = payload.new as UserProfile;
+            setUsers((prev) => prev.map((u) => (u.id === row.id ? row : u)));
+          } else if (payload.eventType === "DELETE") {
+            const oldId = payload.old.id;
+            setUsers((prev) => prev.filter((u) => u.id !== oldId));
+          }
+        }
+      )
       .subscribe();
 
     return () => {
+      isMounted = false;
       supabase.removeChannel(channel);
     };
   }, [isConfigured]);
 
-  // Activity Logger Helper
+  // Activity Logger Helper (shared across whole team)
   const logActivity = useCallback(
     (
       action: ActivityLog["action"],
@@ -250,17 +539,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isConfigured) {
         const supabase = createClient();
         if (supabase) {
-          supabase.from("activity_logs").insert([
-            {
-              user_id: currentUser?.id,
-              user_name: currentUser?.name || "Team Member",
-              action,
-              record_type,
-              record_id,
-              record_name,
-              changes,
-            },
-          ]).then();
+          supabase.from("activity_logs").insert([newLog]).then();
         }
       }
     },
@@ -276,7 +555,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Please enter your Gmail address." };
     }
 
-    // Must be a valid Gmail account
     const isGmail = trimmedEmail.endsWith("@gmail.com") || trimmedEmail.endsWith("@googlemail.com");
     if (!isGmail) {
       return {
@@ -289,7 +567,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Please enter the master access password." };
     }
 
-    // Password verification:
     const storedPassword =
       (typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEYS.PASSWORD) : null) ||
       MASTER_ACCESS_PASSWORD;
@@ -307,35 +584,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    if (isConfigured) {
-      try {
-        const supabase = createClient();
-        if (supabase) {
-          const { data } = await supabase.auth.signInWithPassword({
-            email: trimmedEmail,
-            password: trimmedPassword,
-          });
-          if (data?.user) {
-            const userProfile: UserProfile = {
-              id: data.user.id,
-              email: data.user.email || trimmedEmail,
-              name: data.user.user_metadata?.full_name || "Admin",
-              role: "admin",
-              created_at: data.user.created_at,
-            };
-            setCurrentUser(userProfile);
-            if (typeof window !== "undefined") {
-              localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userProfile));
-            }
-            return { success: true };
-          }
-        }
-      } catch (err: unknown) {
-        console.error("Supabase login error:", err);
-      }
-    }
-
-    // Extract display name from Gmail prefix
     const usernamePart = trimmedEmail.split("@")[0].replace(/[._-]/g, " ");
     const formattedName =
       usernamePart
@@ -343,7 +591,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(" ") || "Admin";
 
-    const adminUser: UserProfile = {
+    const loggedUser: UserProfile = {
       id: `user-${Date.now()}`,
       name: formattedName,
       email: trimmedEmail,
@@ -352,31 +600,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       created_at: new Date().toISOString(),
     };
 
-    setUsers([adminUser]);
-    setCurrentUser(adminUser);
+    setUsers((prev) => {
+      const exists = prev.some((u) => u.email.toLowerCase() === trimmedEmail);
+      return exists ? prev.map((u) => (u.email.toLowerCase() === trimmedEmail ? { ...u, name: formattedName } : u)) : [...prev, loggedUser];
+    });
+    setCurrentUser(loggedUser);
 
     if (typeof window !== "undefined") {
-      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(adminUser));
-      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify([adminUser]));
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(loggedUser));
       localStorage.setItem(STORAGE_KEYS.PASSWORD, trimmedPassword);
+    }
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        supabase.from("profiles").upsert([
+          {
+            id: loggedUser.id,
+            email: loggedUser.email,
+            name: loggedUser.name,
+            role: loggedUser.role,
+            updated_at: new Date().toISOString(),
+          },
+        ]).then();
+      }
     }
 
     logActivity(
       "create",
       "user",
-      adminUser.id,
-      adminUser.name,
-      [`Admin signed in with Gmail: ${trimmedEmail}`]
+      loggedUser.id,
+      loggedUser.name,
+      [`Team member signed in with Gmail: ${trimmedEmail}`]
     );
 
     return { success: true };
   };
 
-  // AUTH: Sign in with Google (Instant access for anyone)
+  // AUTH: Sign in with Google
   const signInWithGoogle = async (
     googleProfile?: { name: string; email: string; avatarUrl?: string }
   ): Promise<{ success: boolean; error?: string }> => {
-    // If Supabase is configured and no specific profile is provided, trigger OAuth redirect
     if (isConfigured && !googleProfile?.email) {
       try {
         const supabase = createClient();
@@ -400,7 +664,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Valid Google email address is required." };
     }
 
-    // Check if user already exists
     const existing = users.find((u) => u.email.toLowerCase() === trimmedEmail);
     if (existing) {
       setCurrentUser(existing);
@@ -414,12 +677,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { success: true };
     }
 
-    // If new user, first user ever is Admin, subsequent users are Member
     const role: "admin" | "member" = users.length === 0 ? "admin" : "member";
     const newUserId = `user-google-${Date.now()}`;
     const displayName = googleProfile?.name?.trim() || trimmedEmail.split("@")[0].replace(/[._-]/g, " ");
     
-    // Capitalize display name
     const formattedName = displayName
       .split(" ")
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -437,6 +698,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUsers((prev) => [...prev, newUser]);
     setCurrentUser(newUser);
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        supabase.from("profiles").upsert([
+          {
+            id: newUser.id,
+            email: newUser.email,
+            name: newUser.name,
+            role: newUser.role,
+            updated_at: new Date().toISOString(),
+          },
+        ]).then();
+      }
+    }
+
     logActivity(
       "create",
       "user",
@@ -453,7 +729,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setProperties([]);
     setClients([]);
     setDeals([]);
-    setExpenses([]);
+    setRawExpenses([]);
     setActivityLogs([]);
     setSchedules([]);
     setCurrentUser(null);
@@ -463,7 +739,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // AUTH: Signup with Team Access Code & 5 Accounts Limit
   const signup = async (
     name: string,
     email: string,
@@ -497,36 +772,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const role = users.length === 0 ? "admin" : "member";
     const newUserId = `user-${Date.now()}`;
 
-    if (isConfigured) {
-      try {
-        const supabase = createClient();
-        if (supabase) {
-          const { data, error } = await supabase.auth.signUp({
-            email: trimmedEmail,
-            password,
-            options: {
-              data: { full_name: name, role },
-            },
-          });
-          if (error) {
-            return { success: false, error: error.message };
-          }
-          if (data.user) {
-            await supabase.from("profiles").insert([
-              {
-                id: data.user.id,
-                email: trimmedEmail,
-                name,
-                role,
-              },
-            ]);
-          }
-        }
-      } catch (err: unknown) {
-        console.error("Supabase signup error:", err);
-      }
-    }
-
     const newUser: UserProfile = {
       id: newUserId,
       email: trimmedEmail,
@@ -537,6 +782,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setUsers((prev) => [...prev, newUser]);
     setCurrentUser(newUser);
+
+    if (isConfigured) {
+      try {
+        const supabase = createClient();
+        if (supabase) {
+          supabase.from("profiles").upsert([
+            {
+              id: newUser.id,
+              email: newUser.email,
+              name: newUser.name,
+              role: newUser.role,
+              updated_at: new Date().toISOString(),
+            },
+          ]).then();
+        }
+      } catch (err: unknown) {
+        console.error("Supabase signup error:", err);
+      }
+    }
 
     logActivity(
       "create",
@@ -580,15 +844,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (typeof window !== "undefined") {
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updatedUser));
-      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify([updatedUser]));
-    }
-
-    if (isConfigured) {
-      const supabase = createClient();
-      if (supabase) {
-        const { error } = await supabase.auth.updateUser({ password: newPassword });
-        if (error) return { success: false, error: error.message };
-      }
     }
 
     logActivity("edit", "user", currentUser.id, currentUser.name, ["Password was successfully updated"]);
@@ -628,6 +883,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setUsers((prev) => prev.filter((u) => u.id !== userId));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        supabase.from("profiles").delete().eq("id", userId).then();
+      }
+    }
+
     logActivity("delete", "user", targetUser.id, targetUser.name, [
       `User account removed by Admin ${currentUser.name}`,
     ]);
@@ -645,12 +907,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const oldCode = teamSettings.team_access_code;
-    setTeamSettings((prev) => ({
-      ...prev,
+    const updatedSettings = {
+      ...teamSettings,
       team_access_code: cleanCode,
       updated_at: new Date().toISOString(),
       updated_by: currentUser.id,
-    }));
+    };
+    setTeamSettings(updatedSettings);
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        supabase.from("team_settings").upsert([updatedSettings]).then();
+      }
+    }
 
     logActivity("edit", "settings", "team_access_code", "Team Access Code", [
       `Team Access Code updated from "${oldCode}" to "${cleanCode}" by Admin ${currentUser.name}`,
@@ -659,12 +929,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  // PROPERTIES ACTIONS (Visible to everyone)
   const addProperty = async (
     propertyData: Omit<Property, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Property> => {
     const now = new Date().toISOString();
 
-    // Auto-generate or validate unique property code starting from NPL001
     let finalCode = propertyData.code?.trim().toUpperCase();
     if (!finalCode) {
       let maxNum = 0;
@@ -680,7 +950,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newProperty: Property = {
       ...propertyData,
       code: finalCode,
-      id: `prop-${Date.now()}`,
+      id: `prop-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       created_by: currentUser?.id || "user-1",
       created_by_name: currentUser?.name || "Team Member",
       updated_by: currentUser?.id || "user-1",
@@ -690,6 +960,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setProperties((prev) => [newProperty, ...prev]);
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("properties").upsert([cleanPropertyForSupabase(newProperty)]);
+      }
+    }
 
     logActivity("create", "property", newProperty.id, `${newProperty.code} - ${newProperty.title}`, [
       `Created property [${newProperty.code}]: ${newProperty.title}`,
@@ -720,6 +997,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setProperties((prev) => prev.map((p) => (p.id === id ? updatedProperty : p)));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("properties").upsert([cleanPropertyForSupabase(updatedProperty)]);
+      }
+    }
+
     logActivity(
       isStatusChange ? "status_change" : "edit",
       "property",
@@ -737,11 +1021,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setProperties((prev) => prev.filter((p) => p.id !== id));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("properties").delete().eq("id", id);
+      }
+    }
+
     logActivity("delete", "property", existing.id, existing.title, [
       `Deleted property: ${existing.title} (Asking Price: NPR ${existing.asking_price.toLocaleString()})`,
     ]);
   };
 
+  // CLIENTS ACTIONS (Visible to everyone)
   const addClientAction = async (
     clientData: Omit<Client, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Client> => {
@@ -751,7 +1043,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newClient: Client = {
       ...clientData,
       assigned_to_name: assignedUser?.name || "Unassigned",
-      id: `client-${Date.now()}`,
+      id: `client-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       created_by: currentUser?.id || "user-1",
       created_by_name: currentUser?.name || "Team Member",
       updated_by: currentUser?.id || "user-1",
@@ -761,6 +1053,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setClients((prev) => [newClient, ...prev]);
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("clients").upsert([cleanClientForSupabase(newClient)]);
+      }
+    }
 
     logActivity("create", "client", newClient.id, newClient.name, [
       `Added client: ${newClient.name} (${newClient.type})`,
@@ -793,6 +1092,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setClients((prev) => prev.map((c) => (c.id === id ? updatedClient : c)));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("clients").upsert([cleanClientForSupabase(updatedClient)]);
+      }
+    }
+
     logActivity("edit", "client", updatedClient.id, updatedClient.name, diff);
 
     return updatedClient;
@@ -804,6 +1110,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setClients((prev) => prev.filter((c) => c.id !== id));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("clients").delete().eq("id", id);
+      }
+    }
+
     logActivity("delete", "client", existing.id, existing.name, [
       `Deleted client: ${existing.name} (${existing.type})`,
     ]);
@@ -814,33 +1127,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dealPropertyId: string,
     newStage: DealStage
   ) => {
+    let newStatus: Property["status"] = "In Progress";
     if (newStage === "Closed") {
-      setProperties((prev) =>
-        prev.map((p) =>
-          p.id === dealPropertyId
-            ? { ...p, status: "Sold", updated_at: new Date().toISOString() }
-            : p
-        )
-      );
+      newStatus = "Sold";
     } else if (newStage === "Cancelled") {
-      setProperties((prev) =>
-        prev.map((p) =>
-          p.id === dealPropertyId
-            ? { ...p, status: "Available", updated_at: new Date().toISOString() }
-            : p
-        )
-      );
-    } else if (newStage !== "Inquiry") {
-      setProperties((prev) =>
-        prev.map((p) =>
-          p.id === dealPropertyId
-            ? { ...p, status: "In Progress", updated_at: new Date().toISOString() }
-            : p
-        )
-      );
+      newStatus = "Available";
     }
+
+    setProperties((prev) =>
+      prev.map((p) => {
+        if (p.id === dealPropertyId) {
+          const updated = { ...p, status: newStatus, updated_at: new Date().toISOString() };
+          if (isConfigured) {
+            const supabase = createClient();
+            if (supabase) supabase.from("properties").update({ status: newStatus, updated_at: updated.updated_at }).eq("id", dealPropertyId).then();
+          }
+          return updated;
+        }
+        return p;
+      })
+    );
   };
 
+  // DEALS ACTIONS (Visible to everyone)
   const addDealAction = async (
     dealData: Omit<Deal, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Deal> => {
@@ -854,7 +1163,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       property_title: dealData.property_title || (prop ? `${prop.code ? `[${prop.code}] ` : ""}${prop.title}` : "Property Asset"),
       buyer_name: buyer?.name || "Buyer",
       closing_member_name: closingUser?.name || "Team Member",
-      id: `deal-${Date.now()}`,
+      id: `deal-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       created_by: currentUser?.id || "user-1",
       created_by_name: currentUser?.name || "Team Member",
       updated_by: currentUser?.id || "user-1",
@@ -864,6 +1173,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setDeals((prev) => [newDeal, ...prev]);
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("deals").upsert([cleanDealForSupabase(newDeal)]);
+      }
+    }
 
     handleDealPropertySync(newDeal.property_id, newDeal.stage);
 
@@ -899,6 +1215,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setDeals((prev) => prev.map((d) => (d.id === id ? updatedDeal : d)));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("deals").upsert([cleanDealForSupabase(updatedDeal)]);
+      }
+    }
+
     if (isStageChange) {
       handleDealPropertySync(updatedDeal.property_id, updatedDeal.stage);
     }
@@ -930,6 +1253,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setDeals((prev) => prev.filter((d) => d.id !== id));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("deals").delete().eq("id", id);
+      }
+    }
+
     logActivity(
       "delete",
       "deal",
@@ -939,35 +1269,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  // EXPENSES & FINANCE ACTIONS
+  // Company transactions are visible to all; personal are private to creator
   const addExpenseAction = async (
     expenseData: Omit<Expense, "id" | "created_at" | "updated_at" | "created_by" | "updated_by">
   ): Promise<Expense> => {
     const now = new Date().toISOString();
+    const account = expenseData.account || "company";
     const newExpense: Expense = {
       ...expenseData,
-      id: `exp-${Date.now()}`,
-      created_by: currentUser?.id || "user-1",
+      account,
+      type: expenseData.type || "expense",
+      id: `exp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      created_by: currentUser?.id || currentUser?.email || "user-1",
       created_by_name: currentUser?.name || "Team Member",
-      updated_by: currentUser?.id || "user-1",
+      updated_by: currentUser?.id || currentUser?.email || "user-1",
       updated_by_name: currentUser?.name || "Team Member",
       created_at: now,
       updated_at: now,
     };
 
-    setExpenses((prev) => [newExpense, ...prev]);
+    setRawExpenses((prev) => [newExpense, ...prev]);
 
-    logActivity("create", "expense", newExpense.id, `${newExpense.category} - ${newExpense.note}`, [
-      `Category: ${newExpense.category}`,
-      `Amount: NPR ${newExpense.amount.toLocaleString()}`,
-      `Date: ${newExpense.date}`,
-      `Note: ${newExpense.note}`,
-    ]);
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("expenses").upsert([cleanExpenseForSupabase(newExpense)]);
+      }
+    }
+
+    // Only log activity publicly if it is a company transaction, maintaining personal privacy
+    if (account === "company") {
+      logActivity("create", "expense", newExpense.id, `${newExpense.category} - ${newExpense.note}`, [
+        `Account: Company (Nepal Prime Properties)`,
+        `Category: ${newExpense.category}`,
+        `Amount: NPR ${newExpense.amount.toLocaleString()}`,
+        `Date: ${newExpense.date}`,
+        `Note: ${newExpense.note}`,
+      ]);
+    }
 
     return newExpense;
   };
 
   const updateExpenseAction = async (id: string, expenseData: Partial<Expense>): Promise<Expense> => {
-    const existing = expenses.find((e) => e.id === id);
+    const existing = rawExpenses.find((e) => e.id === id);
     if (!existing) throw new Error("Expense record not found");
 
     const now = new Date().toISOString();
@@ -979,27 +1325,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updated_at: now,
     };
 
-    setExpenses((prev) => prev.map((e) => (e.id === id ? updated : e)));
+    setRawExpenses((prev) => prev.map((e) => (e.id === id ? updated : e)));
 
-    logActivity("edit", "expense", updated.id, `${updated.category} - ${updated.note}`, [
-      `Updated ${updated.type || "expense"}: NPR ${updated.amount.toLocaleString()} (${updated.category})`,
-    ]);
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("expenses").upsert([cleanExpenseForSupabase(updated)]);
+      }
+    }
+
+    if (updated.account === "company") {
+      logActivity("edit", "expense", updated.id, `${updated.category} - ${updated.note}`, [
+        `Updated company ${updated.type || "expense"}: NPR ${updated.amount.toLocaleString()} (${updated.category})`,
+      ]);
+    }
 
     return updated;
   };
 
   const deleteExpenseAction = async (id: string): Promise<void> => {
-    const existing = expenses.find((e) => e.id === id);
+    const existing = rawExpenses.find((e) => e.id === id);
     if (!existing) return;
 
-    setExpenses((prev) => prev.filter((e) => e.id !== id));
+    setRawExpenses((prev) => prev.filter((e) => e.id !== id));
 
-    logActivity("delete", "expense", existing.id, `${existing.category} - ${existing.note}`, [
-      `Deleted expense of NPR ${existing.amount.toLocaleString()} (${existing.category})`,
-    ]);
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("expenses").delete().eq("id", id);
+      }
+    }
+
+    if (existing.account === "company") {
+      logActivity("delete", "expense", existing.id, `${existing.category} - ${existing.note}`, [
+        `Deleted company transaction of NPR ${existing.amount.toLocaleString()} (${existing.category})`,
+      ]);
+    }
   };
 
-  // Schedule Actions (Weekly Schedules & Plans)
+  // SCHEDULE ACTIONS (Weekly Schedules & Plans - Shared across whole team)
   const addScheduleAction = async (
     scheduleData: Omit<WeeklyScheduleItem, "id" | "created_at" | "updated_at" | "created_by" | "created_by_name" | "week_cycle_id">
   ): Promise<WeeklyScheduleItem> => {
@@ -1012,7 +1376,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newSchedule: WeeklyScheduleItem = {
       ...scheduleData,
       assigned_to_name: assignedUser ? assignedUser.name : scheduleData.assigned_to_name,
-      id: `sched-${Date.now()}`,
+      id: `sched-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       week_cycle_id: cycle,
       created_by: currentUser?.id || "user-1",
       created_by_name: currentUser?.name || "Team Member",
@@ -1021,6 +1385,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setSchedules((prev) => [newSchedule, ...prev]);
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("weekly_schedules").upsert([cleanScheduleForSupabase(newSchedule)]);
+      }
+    }
 
     logActivity("create", "schedule", newSchedule.id, `${newSchedule.day}: ${newSchedule.title}`, [
       `Logged weekly plan for ${newSchedule.day} (${newSchedule.category})`,
@@ -1052,6 +1423,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setSchedules((prev) => prev.map((s) => (s.id === id ? updated : s)));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("weekly_schedules").upsert([cleanScheduleForSupabase(updated)]);
+      }
+    }
+
     logActivity("edit", "schedule", updated.id, `${updated.day}: ${updated.title}`, [
       `Updated plan: ${updated.title}`,
       `Completed: ${updated.completed ? "Yes" : "No"}`,
@@ -1072,6 +1450,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setSchedules((prev) => prev.map((s) => (s.id === id ? updated : s)));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("weekly_schedules").update({
+          completed: updated.completed,
+          updated_at: updated.updated_at,
+        }).eq("id", id);
+      }
+    }
+
     logActivity("status_change", "schedule", updated.id, `${updated.day}: ${updated.title}`, [
       `Marked schedule as ${updated.completed ? "COMPLETED" : "PENDING"}`,
     ]);
@@ -1083,6 +1471,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setSchedules((prev) => prev.filter((s) => s.id !== id));
 
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("weekly_schedules").delete().eq("id", id);
+      }
+    }
+
     logActivity("delete", "schedule", existing.id, `${existing.day}: ${existing.title}`, [
       `Removed weekly schedule: ${existing.title}`,
     ]);
@@ -1091,6 +1486,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearWeeklyScheduleAction = async (cycleId?: string): Promise<void> => {
     const targetCycle = cycleId || getWeekCycleInfo().cycleId;
     setSchedules((prev) => prev.filter((s) => s.week_cycle_id !== targetCycle));
+
+    if (isConfigured) {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from("weekly_schedules").delete().eq("week_cycle_id", targetCycle);
+      }
+    }
 
     logActivity("delete", "schedule", `clear-${targetCycle}`, "Weekly Calendar Reset", [
       `Cleared weekly schedule for cycle ${targetCycle} to blank state`,

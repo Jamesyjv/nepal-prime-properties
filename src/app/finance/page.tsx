@@ -28,7 +28,7 @@ type ScopeView = "company" | "personal";
 type FlowFilter = "all" | "income" | "expense";
 
 export default function FinancePage() {
-  const { deals, expenses, users, deleteExpense } = useApp();
+  const { deals, expenses, users, deleteExpense, currentUser } = useApp();
 
   // Scope Tab: 'company' (Nepal Prime Properties) | 'personal'
   const [scopeTab, setScopeTab] = useState<ScopeView>("company");
@@ -331,7 +331,7 @@ export default function FinancePage() {
           }`}
         >
           <User className="w-4 h-4" />
-          <span>👤 Personal Finances & Expenses</span>
+          <span>👤 Personal Finances {currentUser?.name ? `(${currentUser.name} - Private)` : "(Private)"}</span>
         </button>
       </div>
 
