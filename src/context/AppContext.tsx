@@ -263,6 +263,18 @@ function getStoredItem<T>(key: string, fallback: T): T {
   }
 }
 
+// Generate a STABLE user ID from email so the same person always gets the same ID
+// across different devices and sessions
+function stableUserId(email: string): string {
+  // Simple deterministic hash from email
+  let hash = 0;
+  for (let i = 0; i < email.length; i++) {
+    hash = (hash << 5) - hash + email.charCodeAt(i);
+    hash |= 0;
+  }
+  return `user-${Math.abs(hash).toString(36)}`;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
     const stored = getStoredItem<UserProfile | null>(STORAGE_KEYS.USER, null);
@@ -279,45 +291,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const [properties, setProperties] = useState<Property[]>(() => {
-    const raw = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, initialProperties);
-    let maxNum = 0;
-    raw.forEach((p) => {
-      if (p.code) {
-        const m = p.code.match(/NPL(\d+)/i);
-        if (m) {
-          const num = parseInt(m[1], 10);
-          if (num > maxNum) maxNum = num;
-        }
-      }
-    });
-    return raw.map((p, idx) => {
-      if (!p.code || !p.code.trim()) {
-        maxNum++;
-        return { ...p, code: `NPL${String(maxNum || idx + 1).padStart(3, "0")}` };
-      }
-      return p;
-    });
+    // Start empty — Supabase will load the real shared data.
+    // This prevents stale localStorage from one device overwriting cloud data.
+    return [];
   });
 
-  const [clients, setClients] = useState<Client[]>(() =>
-    getStoredItem(STORAGE_KEYS.CLIENTS, initialClients)
-  );
+  const [clients, setClients] = useState<Client[]>([]);
 
-  const [deals, setDeals] = useState<Deal[]>(() =>
-    getStoredItem(STORAGE_KEYS.DEALS, initialDeals)
-  );
+  const [deals, setDeals] = useState<Deal[]>([]);
 
-  const [rawExpenses, setRawExpenses] = useState<Expense[]>(() =>
-    getStoredItem(STORAGE_KEYS.EXPENSES, initialExpenses)
-  );
+  const [rawExpenses, setRawExpenses] = useState<Expense[]>([]);
 
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() =>
-    getStoredItem(STORAGE_KEYS.LOGS, initialActivityLogs)
-  );
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
 
-  const [schedules, setSchedules] = useState<WeeklyScheduleItem[]>(() =>
-    getStoredItem(STORAGE_KEYS.SCHEDULES, initialWeeklySchedules)
-  );
+  const [schedules, setSchedules] = useState<WeeklyScheduleItem[]>([]);
 
   const isConfigured = isSupabaseConfigured();
 
@@ -346,18 +333,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, [rawExpenses, currentUser]);
 
-  // Sync state changes to localStorage cache
+  // Sync only user session & settings to localStorage (NOT shared data — Supabase is source of truth for that)
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
       localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(teamSettings));
-      localStorage.setItem(STORAGE_KEYS.PROPERTIES, JSON.stringify(properties));
-      localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify(clients));
-      localStorage.setItem(STORAGE_KEYS.DEALS, JSON.stringify(deals));
-      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(rawExpenses));
-      localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(activityLogs));
-      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
       if (currentUser) {
         localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(currentUser));
       } else {
@@ -366,7 +346,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.warn("Could not persist to localStorage:", err);
     }
-  }, [users, teamSettings, properties, clients, deals, rawExpenses, activityLogs, schedules, currentUser]);
+  }, [teamSettings, currentUser]);
 
   // SUPABASE CLOUD SYNC & REALTIME SUBSCRIPTION
   useEffect(() => {
@@ -404,93 +384,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (!isMounted) return;
 
-        // 1. Properties Sync (Merge Remote + Local unsynced)
+        // ALWAYS use Supabase as the source of truth for shared data.
+        // Only fall back to local storage if Supabase returns nothing at all.
+
+        // 1. Properties — Supabase is truth
         const remoteProps = propsRes.data || [];
-        const localProps = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, []);
-        const missingProps = localProps.filter(
-          (lp) => !remoteProps.some((rp) => rp.id === lp.id || (rp.code && lp.code && rp.code.trim().toUpperCase() === lp.code.trim().toUpperCase()))
-        );
-        if (missingProps.length > 0) {
-          console.log("Syncing local properties to cloud:", missingProps.length);
-          await client.from("properties").upsert(missingProps.map(cleanPropertyForSupabase));
-        }
-        const mergedProps = [...remoteProps, ...missingProps];
-        if (mergedProps.length > 0) {
-          setProperties(mergedProps);
+        if (remoteProps.length > 0) {
+          setProperties(remoteProps);
+        } else {
+          // Nothing in Supabase yet — migrate local data up
+          const localProps = getStoredItem<Property[]>(STORAGE_KEYS.PROPERTIES, []);
+          if (localProps.length > 0) {
+            console.log("Migrating local properties to cloud:", localProps.length);
+            await client.from("properties").upsert(localProps.map(cleanPropertyForSupabase));
+            setProperties(localProps);
+          }
         }
 
-        // 2. Clients Sync (Merge Remote + Local unsynced)
+        // 2. Clients — Supabase is truth
         const remoteClients = clientsRes.data || [];
-        const localClients = getStoredItem<Client[]>(STORAGE_KEYS.CLIENTS, []);
-        const missingClients = localClients.filter(
-          (lc) => !remoteClients.some((rc) => rc.id === lc.id)
-        );
-        if (missingClients.length > 0) {
-          console.log("Syncing local clients to cloud:", missingClients.length);
-          await client.from("clients").upsert(missingClients.map(cleanClientForSupabase));
-        }
-        const mergedClients = [...remoteClients, ...missingClients];
-        if (mergedClients.length > 0) {
-          setClients(mergedClients);
+        if (remoteClients.length > 0) {
+          setClients(remoteClients);
+        } else {
+          const localClients = getStoredItem<Client[]>(STORAGE_KEYS.CLIENTS, []);
+          if (localClients.length > 0) {
+            await client.from("clients").upsert(localClients.map(cleanClientForSupabase));
+            setClients(localClients);
+          }
         }
 
-        // 3. Deals Sync (Merge Remote + Local unsynced)
+        // 3. Deals — Supabase is truth
         const remoteDeals = dealsRes.data || [];
-        const localDeals = getStoredItem<Deal[]>(STORAGE_KEYS.DEALS, []);
-        const missingDeals = localDeals.filter(
-          (ld) => !remoteDeals.some((rd) => rd.id === ld.id)
-        );
-        if (missingDeals.length > 0) {
-          console.log("Syncing local deals to cloud:", missingDeals.length);
-          await client.from("deals").upsert(missingDeals.map(cleanDealForSupabase));
-        }
-        const mergedDeals = [...remoteDeals, ...missingDeals];
-        if (mergedDeals.length > 0) {
-          setDeals(mergedDeals);
+        if (remoteDeals.length > 0) {
+          setDeals(remoteDeals);
+        } else {
+          const localDeals = getStoredItem<Deal[]>(STORAGE_KEYS.DEALS, []);
+          if (localDeals.length > 0) {
+            await client.from("deals").upsert(localDeals.map(cleanDealForSupabase));
+            setDeals(localDeals);
+          }
         }
 
-        // 4. Expenses Sync (Merge Remote + Local unsynced)
+        // 4. Expenses — Supabase is truth
         const remoteExpenses = expensesRes.data || [];
-        const localExpenses = getStoredItem<Expense[]>(STORAGE_KEYS.EXPENSES, []);
-        const missingExpenses = localExpenses.filter(
-          (le) => !remoteExpenses.some((re) => re.id === le.id)
-        );
-        if (missingExpenses.length > 0) {
-          console.log("Syncing local expenses to cloud:", missingExpenses.length);
-          await client.from("expenses").upsert(missingExpenses.map(cleanExpenseForSupabase));
-        }
-        const mergedExpenses = [...remoteExpenses, ...missingExpenses];
-        if (mergedExpenses.length > 0) {
-          setRawExpenses(mergedExpenses);
+        if (remoteExpenses.length > 0) {
+          setRawExpenses(remoteExpenses);
+        } else {
+          const localExpenses = getStoredItem<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+          if (localExpenses.length > 0) {
+            await client.from("expenses").upsert(localExpenses.map(cleanExpenseForSupabase));
+            setRawExpenses(localExpenses);
+          }
         }
 
-        // 5. Activity Logs Sync (Merge Remote + Local unsynced)
+        // 5. Activity Logs — Supabase is truth
         const remoteLogs = logsRes.data || [];
-        const localLogs = getStoredItem<ActivityLog[]>(STORAGE_KEYS.LOGS, []);
-        const missingLogs = localLogs.filter(
-          (ll) => !remoteLogs.some((rl) => rl.id === ll.id)
-        );
-        if (missingLogs.length > 0) {
-          await client.from("activity_logs").upsert(missingLogs);
-        }
-        const mergedLogs = [...remoteLogs, ...missingLogs];
-        if (mergedLogs.length > 0) {
-          setActivityLogs(mergedLogs);
+        if (remoteLogs.length > 0) {
+          setActivityLogs(remoteLogs);
+        } else {
+          const localLogs = getStoredItem<ActivityLog[]>(STORAGE_KEYS.LOGS, []);
+          if (localLogs.length > 0) {
+            await client.from("activity_logs").upsert(localLogs);
+            setActivityLogs(localLogs);
+          }
         }
 
-        // 6. Schedules Sync (Merge Remote + Local unsynced)
+        // 6. Schedules — Supabase is truth
         const remoteScheds = schedulesRes.data || [];
-        const localScheds = getStoredItem<WeeklyScheduleItem[]>(STORAGE_KEYS.SCHEDULES, []);
-        const missingScheds = localScheds.filter(
-          (ls) => !remoteScheds.some((rs) => rs.id === ls.id)
-        );
-        if (missingScheds.length > 0) {
-          console.log("Syncing local schedules to cloud:", missingScheds.length);
-          await client.from("weekly_schedules").upsert(missingScheds.map(cleanScheduleForSupabase));
-        }
-        const mergedScheds = [...remoteScheds, ...missingScheds];
-        if (mergedScheds.length > 0) {
-          setSchedules(mergedScheds);
+        if (remoteScheds.length > 0) {
+          setSchedules(remoteScheds);
+        } else {
+          const localScheds = getStoredItem<WeeklyScheduleItem[]>(STORAGE_KEYS.SCHEDULES, []);
+          if (localScheds.length > 0) {
+            await client.from("weekly_schedules").upsert(localScheds.map(cleanScheduleForSupabase));
+            setSchedules(localScheds);
+          }
         }
 
         if (settingsRes.data) {
@@ -712,8 +680,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(" ") || "Admin";
 
+    // Use stable ID derived from email so same person always has the same ID
+    const stableId = stableUserId(trimmedEmail);
+
     const loggedUser: UserProfile = {
-      id: `user-${Date.now()}`,
+      id: stableId,
       name: formattedName,
       email: trimmedEmail,
       role: "admin",
@@ -723,7 +694,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setUsers((prev) => {
       const exists = prev.some((u) => u.email.toLowerCase() === trimmedEmail);
-      return exists ? prev.map((u) => (u.email.toLowerCase() === trimmedEmail ? { ...u, name: formattedName } : u)) : [...prev, loggedUser];
+      return exists
+        ? prev.map((u) => (u.email.toLowerCase() === trimmedEmail ? { ...u, id: stableId, name: formattedName } : u))
+        : [...prev, loggedUser];
     });
     setCurrentUser(loggedUser);
 
@@ -737,13 +710,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (supabase) {
         supabase.from("profiles").upsert([
           {
-            id: loggedUser.id,
+            id: stableId,
             email: loggedUser.email,
             name: loggedUser.name,
             role: loggedUser.role,
             updated_at: new Date().toISOString(),
           },
         ]).then();
+        // Reload all shared data from Supabase after login
+        supabase.from("properties").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setProperties(data); });
+        supabase.from("clients").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setClients(data); });
+        supabase.from("deals").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setDeals(data); });
+        supabase.from("expenses").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setRawExpenses(data); });
+        supabase.from("weekly_schedules").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setSchedules(data); });
+        supabase.from("activity_logs").select("*").order("created_at", { ascending: false }).limit(250).then(({ data }) => { if (data && data.length > 0) setActivityLogs(data); });
+        supabase.from("profiles").select("*").then(({ data }) => { if (data && data.length > 0) setUsers(data); });
       }
     }
 
@@ -799,7 +780,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const role: "admin" | "member" = users.length === 0 ? "admin" : "member";
-    const newUserId = `user-google-${Date.now()}`;
+    const newUserId = stableUserId(trimmedEmail);
     const displayName = googleProfile?.name?.trim() || trimmedEmail.split("@")[0].replace(/[._-]/g, " ");
     
     const formattedName = displayName
@@ -831,6 +812,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             updated_at: new Date().toISOString(),
           },
         ]).then();
+        // Reload all shared data from Supabase after login
+        supabase.from("properties").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setProperties(data); });
+        supabase.from("clients").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setClients(data); });
+        supabase.from("deals").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setDeals(data); });
+        supabase.from("expenses").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setRawExpenses(data); });
+        supabase.from("weekly_schedules").select("*").order("created_at", { ascending: false }).then(({ data }) => { if (data && data.length > 0) setSchedules(data); });
+        supabase.from("activity_logs").select("*").order("created_at", { ascending: false }).limit(250).then(({ data }) => { if (data && data.length > 0) setActivityLogs(data); });
+        supabase.from("profiles").select("*").then(({ data }) => { if (data && data.length > 0) setUsers(data); });
       }
     }
 
@@ -891,7 +880,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const role = users.length === 0 ? "admin" : "member";
-    const newUserId = `user-${Date.now()}`;
+    const newUserId = stableUserId(trimmedEmail);
 
     const newUser: UserProfile = {
       id: newUserId,
